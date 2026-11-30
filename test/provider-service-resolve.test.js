@@ -40,3 +40,13 @@ test("does not replace contracted service even when only one different service r
     postalCompanyId:3,carrierName:"Azul E-commerce",serviceName:"ECOMMERCE",serviceCode:"AZ-ECO"
   }),"");
 });
+
+test("matches ECOMMERCE to E-commerce even without a service code",()=>{
+  const offers=[
+    {postal_company_id:3,company_name:"Azul Cargo",service_name:"E-commerce",code:"OTHER"},
+    {postal_company_id:3,company_name:"Azul Cargo",service_name:"Expresso",code:"EXP"}
+  ];
+  assert.equal(map.resolveServiceNameFromQuote(offers,{
+    postalCompanyId:3,carrierName:"Azul E-commerce",serviceName:"ECOMMERCE"
+  }),"E-commerce");
+});
