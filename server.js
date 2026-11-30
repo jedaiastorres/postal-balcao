@@ -1152,8 +1152,9 @@ async function resolveCartServiceCode(order, packageData, storedVolumes) {
   // Nome canônico da cotação: código técnico (ex.: FREIGHT_TYPE_ECONOMIC)
   // não é aceito em postal_service_name na criação do carrinho.
   const storedName = String(packageData?.postalServiceName || "").trim();
-  if (storedName) return storedName;
-
+  // Uma cotação salva pode usar alias comercial antigo (ex.: ECOMMERCE).
+  // Confira primeiro o nome oficial atual da MESMA transportadora/serviço.
+  // A consulta não cria postagem, não altera o preço e não movimenta saldo.
   const first = storedVolumes?.[0];
   if (!first) return String(order?.service_name || "").trim();
 
@@ -1161,7 +1162,7 @@ async function resolveCartServiceCode(order, packageData, storedVolumes) {
     const providerCepFrom = cleanDigits(packageData?.providerCepFrom || order?.sender?.cep);
     const cepTo = cleanDigits(order?.recipient?.cep);
     if (providerCepFrom.length !== 8 || cepTo.length !== 8) {
-      return String(order?.service_name || "").trim();
+      return storedName || String(order?.service_name || "").trim();
     }
     const result = await providerFetch("/package/shipping", {
       method:"POST",
@@ -1187,7 +1188,11 @@ async function resolveCartServiceCode(order, packageData, storedVolumes) {
       serviceCode:packageData?.serviceCode
     });
     if (serviceName) {
-      console.log("CONECTENVIOS_SERVICE_RESOLVED", order.id, serviceName);
+      console.log("CONECTENVIOS_SERVICE_RESOLVED", order.id, {
+        carrierId:Number(order.postal_company_id||0),
+        previousName:storedName||null,
+        confirmedName:serviceName
+      });
       return serviceName;
     }
     console.warn("CONECTENVIOS_SERVICE_NO_MATCH", order?.id || "", "No matching service name from quote");
@@ -1195,7 +1200,7 @@ async function resolveCartServiceCode(order, packageData, storedVolumes) {
     console.warn("CONECTENVIOS_SERVICE_RESOLVE_FAIL", order?.id || "", error.status || "network");
   }
   // Último recurso: o nome comercial legível do pedido, nunca o código técnico.
-  return String(order?.service_name || "").trim();
+  return storedName || String(order?.service_name || "").trim();
 }
 
 async function createShipmentFromOrder(order) {
