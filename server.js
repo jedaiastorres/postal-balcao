@@ -1357,13 +1357,30 @@ async function createShipmentFromOrderUnlocked(order) {
     if (order.invoice_number) {
       packageItem.receipt = String(order.invoice_number);
     } else {
-      // A ConectEnvios exige a documentação do pacote. Mantemos a mesma declaração
-      // vinculada ao conjunto de volumes; o valor declarado de cada volume é individual.
-      packageItem.declaration = items.map(item => ({
-        description: String(item.description || "").trim(),
-        quantity: Math.max(1, Math.round(Number(item.quantity || 1))),
-        value: round2(Number(item.value || 0))
-      }));
+      // Cada volume precisa ter sua própria declaração de conteúdo.
+      // Reutilizar os itens do pedido inteiro em todos os volumes multiplica
+      // indevidamente os valores declarados (ex.: 9 x R$ 900).
+      const volumeDeclaredValue = round2(Number(volume.declaredValue || 0));
+      if (storedVolumes.length > 1 && items.length === 1 && volumeDeclaredValue > 0) {
+        // Caso homogêneo: manter exatamente o valor declarado para ESTE volume.
+        packageItem.declaration = [{
+          description: String(items[0].description || "").trim(),
+          quantity: 1,
+          value: volumeDeclaredValue
+        }];
+      } else if (storedVolumes.length > 1 && items.length > 1) {
+        // Conteúdos distintos exigem distribuição explícita por volume;
+        // nunca presumir a composição nem alterar valores fiscais.
+        throw Object.assign(new Error(
+          "A declaração possui diferentes itens para vários volumes. Informe a composição de cada volume antes de emitir."
+        ), {status:422});
+      } else {
+        packageItem.declaration = items.map(item => ({
+          description: String(item.description || "").trim(),
+          quantity: Math.max(1, Math.round(Number(item.quantity || 1))),
+          value: round2(Number(item.value || 0))
+        }));
+      }
     }
     return packageItem;
   });
