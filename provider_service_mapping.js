@@ -33,6 +33,9 @@ function resolveServiceNameFromQuote(rawOptions, selection = {}) {
   const carrier = normalizeName(selection.carrierName);
   const code = String(selection.serviceCode ?? "").trim();
   const matchesCarrier = item => {
+    // IDs de transportadora vindos da cotação são mais confiáveis do que aliases comerciais.
+    // "Azul E-commerce" no pedido pode corresponder a "Azul Cargo" na API.
+    if (companyId) return true;
     if (!carrier) return true;
     const itemCarrier = normalizeName(item.company_name ?? item.postal_company_name ?? item.company);
     return !itemCarrier || itemCarrier.includes(carrier) || carrier.includes(itemCarrier);
@@ -46,7 +49,8 @@ function resolveServiceNameFromQuote(rawOptions, selection = {}) {
   const partial = product && pool.find(item => names(item).some(name =>
     name.includes(product) || product.includes(name)
   ));
-  const single = pool.length === 1 ? pool[0] : null;
+  // Um frete já contratado não pode mudar de modalidade por exclusão.
+  const single = !product && !code && pool.length === 1 ? pool[0] : null;
   return canonicalServiceName(exact || byCode || partial || single || null);
 }
 
