@@ -44,10 +44,15 @@ function resolveServiceNameFromQuote(rawOptions, selection = {}) {
     .map(normalizeName).filter(Boolean);
   const pool = companyOptions.filter(matchesCarrier);
   if (!pool.length) return "";
-  const exact = product && pool.find(item => names(item).some(name => name === product));
+  const compact = value => String(value||"").replace(/\s+/g,"");
+  const exact = product && pool.find(item => names(item).some(name =>
+    name === product || compact(name) === compact(product)
+  ));
   const byCode = code && pool.find(item => String(item.code ?? "") === code);
   const partial = product && pool.find(item => names(item).some(name =>
-    name.includes(product) || product.includes(name)
+    (name.includes(product) || product.includes(name)) ||
+    (compact(name).length>5 && compact(product).length>5 &&
+      (compact(name).includes(compact(product)) || compact(product).includes(compact(name))))
   ));
   // Um frete já contratado não pode mudar de modalidade por exclusão.
   const single = !product && !code && pool.length === 1 ? pool[0] : null;
