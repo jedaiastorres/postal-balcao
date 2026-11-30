@@ -1389,7 +1389,38 @@ async function createShipmentFromOrderUnlocked(order) {
     const validationFields = validationErrors && typeof validationErrors === "object"
       ? Object.keys(validationErrors).filter(field => /^[a-zA-Z0-9_.-]{1,100}$/.test(field)).slice(0,12)
       : [];
-    console.error("provider cart failure:",{orderId:order.id,httpStatus:Number(error.status)||null,validationFields,reason:detail});
+    // Registrar apenas nomes de campos e tipos de validação, nunca valores de declaração,
+    // documentos, endereços ou o corpo bruto recebido da transportadora.
+    const responseBody=error?.providerData;
+    const safeFieldHints=new Set(validationFields);
+    const extractFields=value=>{
+      if(!value || typeof value!=="object")return;
+      if(Array.isArray(value)){value.slice(0,20).forEach(extractFields);return;}
+      for(const key of ["field","path","property","param","attribute"]){
+        const candidate=String(value[key]||"");
+        if(/^[a-zA-Z][a-zA-Z0-9_.-]{0,99}$/.test(candidate))safeFieldHints.add(candidate);
+      }
+      for(const [key,item] of Object.entries(value)){
+        if(/^(postal_service_name|postal_company_id|declaration|receipt|value|quantity|description)$/i.test(key))
+          safeFieldHints.add(key);
+        if(["errors","validation","details"].includes(key))extractFields(item);
+      }
+    };
+    extractFields(responseBody);
+    const responseKeys=responseBody && typeof responseBody==="object" && !Array.isArray(responseBody)
+      ? Object.keys(responseBody).filter(key=>/^[a-zA-Z][a-zA-Z0-9_.-]{0,49}$/.test(key)).slice(0,12)
+      : [];
+    console.error("provider cart failure:",{
+      orderId:order.id,httpStatus:Number(error.status)||null,
+      validationFields:[...safeFieldHints].slice(0,15),responseKeys,
+      selectedServiceName:String(providerServiceCode||"").slice(0,90),
+      selectedCarrierId:Number(order.postal_company_id||0),
+      volumeCount:storedVolumes.length,
+      totalDeclaredFromItemsCents:Math.round(declaredFallback*100),
+      totalDeclaredFromVolumesCents:Math.round(declaredSum*100),
+      hasInvoice:Boolean(order.invoice_number),
+      reason:detail
+    });
     await db.updateProviderPayment(order.id,{status:failureStatus,error:detail});
     await db.updateStatus(order.id,"PROVIDER_PAYMENT_PENDING","PAID");
     await db.addOrderEvent(
