@@ -32,7 +32,7 @@ function install({app,pool,prefix,auth,resolve}){
      orders:orders.map(row=>ledger.publicOrder(row,owner.key)),
      limits:{maxLanes:150,maxOrders:150},paymentsEnabled:false,
      merchantCheckoutEnabled:false,settlementsEnabled:false,
-     financialReason:"Necessária conta Asaas emissora individual, split validado e webhook confirmado."};
+     financialReason:"A cobrança central pela Postal depende de split homologado e conciliação."};
  });
  route("post","/membership",async(req,owner)=>{
    if(typeof req.body?.enabled!=="boolean")
@@ -126,10 +126,10 @@ function install({app,pool,prefix,auth,resolve}){
      walletRegistered=Boolean(String(carrier.rows[0]?.asaas_wallet_id||"").trim());
    }
    const checks=[
-     {key:"issuer_account",label:"Conta emissora Asaas individual da empresa vendedora",done:false,
-       detail:"Exige credencial vinculada ao vendedor e validação autenticada por empresa."},
-     {key:"recipient_wallet",label:"Carteira de recebimento White Label cadastrada",done:isPostal||walletRegistered,
-       detail:isPostal?"A Postal é a operadora principal.":walletRegistered?
+     {key:"issuer_account",label:"Conta emissora central da Postal configurada",done:asaas.configured(),
+       detail:"A Postal emite a cobrança. A configuração não confirma habilitação para split."},
+     {key:"recipient_wallet",label:isPostal?"Carteiras dos parceiros verificadas":"Carteira de recebimento cadastrada",done:!isPostal&&walletRegistered,
+       detail:isPostal?"Validar cada recebedor antes de liberar repasses.":walletRegistered?
          "Identificador cadastrado; titularidade e consentimento ainda precisam de validação.":
          "Cadastre o wallet ID do parceiro no MASTER."},
      {key:"production_environment",label:"Ambiente Asaas de produção identificado",
@@ -144,7 +144,7 @@ function install({app,pool,prefix,auth,resolve}){
        detail:"Validar no ambiente de testes antes da primeira cobrança real."}
    ];
    return {ready:false,charging:false,splitActive:false,settlementsEnabled:false,
-     checkoutAccountOwner:owner.key,
+     checkoutAccountOwner:"POSTAL",
      environment:{keyEnvironment:environment.keyEnvironment,urlEnvironment:environment.urlEnvironment},
      checks,completedChecks:checks.filter(c=>c.done).length,totalChecks:checks.length,
      warning:"Diagnóstico de preparação. Nenhuma cobrança ou transferência real foi habilitada."};

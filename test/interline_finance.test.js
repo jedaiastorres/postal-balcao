@@ -13,7 +13,7 @@ const refund={orderId:"demo",id:"2",type:"PAYMENT_PARTIALLY_REFUNDED",amountCent
 test("consolida comissão e coleta da Postal sem descontar duas vezes",()=>{
  assert.equal(plan.beneficiaries.find(x=>x.name==="POSTAL").amountCents,3000);
  assert.equal(plan.sellerNetCents,2801);
- assert.equal(plan.transfersCents+plan.sellerNetCents+plan.feeCents,10000);
+ assert.equal(plan.transfersCents+plan.postalRetainedCents+plan.feeCents,10000);
  assert.equal(plan.charging,false);
  assert.equal(plan.settlementsEnabled,false);
  assert.deepEqual(plan.warnings,[]);
@@ -23,9 +23,7 @@ test("divergência, cancelamento, pagamento anterior e tarifa excessiva",()=>{
   {status:"PENDING_ACCEPTANCE"},{payment_status:"RECEIVED"},{entries:[]}])
   assert.throws(()=>preview({...order,...patch},199));
  for(const badFee of [NaN,-1,0.1])assert.throws(()=>preview(order,badFee));
- const deficit=preview(order,3001);
- assert.equal(deficit.warnings.length,2);
- assert.throws(()=>rehearse(deficit,[received]));
+ assert.throws(()=>preview(order,3001),/margem/);
 });
 test("confirmação não liquida, duplicidade não credita e estornos fecham centavos",()=>{
  const events=[{id:"0",orderId:"demo",type:"PAYMENT_CONFIRMED"},received,received,refund,refund,
@@ -43,4 +41,26 @@ test("bloqueia eventos divergentes, fora de ordem e de outro pedido",()=>{
    [received,{...refund,type:"PAYMENT_REFUNDED"}]])
    assert.throws(()=>rehearse(plan,events));
  assert.equal(rehearse(plan,[received,{...refund,type:"PAYMENT_CHARGEBACK_REQUESTED"}]).at(-1).state,"DISPUTED");
+});
+const {splitDraft}=require("../interline_finance");
+test("Postal emite e retém comissão e coleta, vendedor recebe a margem líquida",()=>{
+ assert.equal(plan.checkoutAccountOwner,"POSTAL");
+ assert.equal(plan.postalRetainedCents,3000);
+ assert.equal(plan.transfersCents,6801);
+ assert.deepEqual(splitDraft(order,199,"wallet-postal").splits,[
+  {walletId:"wallet-a",fixedValue:28.01},{walletId:"wallet-b",fixedValue:40}]);
+ assert.throws(()=>splitDraft(order,199," WALLET-A "),/emissora/);
+ assert.throws(()=>splitDraft(order,199,""),/emissora/);
+ assert.throws(()=>splitDraft({...order,entries:order.entries.map(x=>({...x,wallet:""}))},199,"postal"),/pendente/);
+});
+test("vendedor executa a coleta e recebe um único split, sem comissão em dobro",()=>{
+ const other={...order,entries:order.entries.map(x=>x.purpose==="COLLECTION"?{...x,key:"A",wallet:"wallet-A"}:x)};
+ assert.equal(preview(other,199).postalRetainedCents,1000);
+ assert.deepEqual(splitDraft(other,199,"postal").splits,[{walletId:"wallet-a",fixedValue:48.01},{walletId:"wallet-b",fixedValue:40}]);
+});
+test("quando Postal vende, sua margem e etapa permanecem na conta central",()=>{
+ const own={...order,seller_key:"POSTAL",postal_commission_cents:0,seller_margin_cents:4000,
+ entries:order.entries.map(x=>x.purpose==="SELLER_MARGIN"?{...x,key:"POSTAL",amount:4000}:x.purpose==="POSTAL_FEE"?{...x,amount:0}:x)};
+ assert.equal(preview(own,199).postalRetainedCents,5801);
+ assert.deepEqual(splitDraft(own,199,"postal").splits,[{walletId:"wallet-b",fixedValue:40}]);
 });

@@ -1,6 +1,6 @@
 "use strict";
 // Read-only rehearsal. This module never calls a provider or changes order state.
-const {requiredUuid}=require("./interline_network");
+const {requiredUuid,verifySplitPlan}=require("./interline_network");
 const conflict=message=>Object.assign(new Error(message),{status:409});
 function cents(value){
  if(typeof value!=="number"||!Number.isSafeInteger(value)||value<0||value>1_000_000_000)
@@ -25,27 +25,52 @@ function preview(order,feeCents){
    total+=amount;
    if(!amount)continue;
    if(!amounts.has(entry.key)){
-     const issuer=entry.key===order.seller_key;
-     amounts.set(entry.key,{name:entry.name,issuer,amountCents:0});
+     const issuer=entry.key==="POSTAL",seller=entry.key===order.seller_key;
+     amounts.set(entry.key,{name:entry.name,issuer,seller,amountCents:0});
      if(entry.key!=="POSTAL"&&!entry.enabled)warnings.push("Participante com operação pausada.");
      const wallet=String(entry.wallet||"").trim().toLowerCase();
-     if(!wallet)warnings.push(entry.key==="POSTAL"?"Carteira Postal a confirmar.":"Carteira de participante pendente.");
-     else if(wallets.has(wallet))warnings.push("Carteira repetida entre empresas. Revise os titulares.");
+     if(!issuer&&!wallet)warnings.push("Carteira de participante pendente.");
+     else if(!issuer&&wallets.has(wallet))warnings.push("Carteira repetida entre empresas. Revise os titulares.");
      else wallets.add(wallet);
    }
    amounts.get(entry.key).amountCents+=amount;
  }
  if(total!==gross||!["SELLER_MARGIN","POSTAL_FEE","COLLECTION","DELIVERY"].every(k=>purposes.has(k)))
    throw conflict("Rateio incompleto ou divergente do preço contratado.");
+ // Postal issues the checkout. Only the seller's commercial margin bears the estimated fee.
+ const seller=amounts.get(order.seller_key);
+ if(!seller||fee>Number(order.seller_margin_cents))throw conflict("A tarifa supera a margem comercial do vendedor.");
+ seller.amountCents-=fee;
  const beneficiaries=[...amounts.values()];
  const transfers=beneficiaries.filter(x=>!x.issuer).reduce((sum,x)=>sum+x.amountCents,0);
  const net=gross-fee;
- if(net<transfers)warnings.push("O líquido não cobre os repasses.");
- if(fee>Number(order.seller_margin_cents))warnings.push("A tarifa supera a margem comercial do vendedor.");
+ const retained=amounts.get("POSTAL")?.amountCents||0;
+ if(net<transfers||net-transfers!==retained)throw conflict("Rateio divergente do líquido disponível.");
  return {simulation:true,charging:false,settlementsEnabled:false,orderId:order.id,
+   checkoutAccountOwner:"POSTAL",postalRetainedCents:retained,
    grossCents:gross,feeCents:fee,netCents:net,transfersCents:transfers,
-   sellerNetCents:net-transfers,marginAfterFeeCents:Number(order.seller_margin_cents)-fee,
+   sellerNetCents:seller.amountCents,marginAfterFeeCents:Number(order.seller_margin_cents)-fee,
    postalCommissionCents:Number(order.postal_commission_cents),beneficiaries,warnings:[...new Set(warnings)]};
+}
+// Internal only. Do not expose wallet IDs in the preview or send this draft to Asaas.
+function splitDraft(order,fee,issuerWalletId){
+ const plan=preview(order,fee);
+ if(plan.warnings.length)throw conflict(plan.warnings.join(" "));
+ const issuer=String(issuerWalletId||"").trim().toLowerCase();
+ const grouped=new Map();
+ for(const e of order.entries){
+   if(e.key==="POSTAL"||!e.amount)continue;
+   const walletId=String(e.wallet||"").trim().toLowerCase();
+   const amount=e.amount-(e.purpose==="SELLER_MARGIN"?fee:0);
+   const item=grouped.get(e.key)||{walletId,fixedCents:0};
+   if(item.walletId!==walletId)throw conflict("Carteiras divergentes para a mesma empresa.");
+   item.fixedCents+=amount;
+   grouped.set(e.key,item);
+ }
+ const splits=[...grouped.values()].filter(x=>x.fixedCents>0);
+ const checked=verifySplitPlan({issuerWalletId:issuer,splits,netAvailableCents:plan.netCents});
+ if(checked.issuerRemainderCents!==plan.postalRetainedCents)throw conflict("Saldo Postal divergente.");
+ return {simulation:true,charging:false,splits:splits.map(x=>({walletId:x.walletId,fixedValue:x.fixedCents/100}))};
 }
 async function forOrder(pool,key,id,fee){
  const {rows}=await pool.query(`SELECT o.id,o.seller_key,o.status,o.payment_status,o.gross_cents,
@@ -88,4 +113,4 @@ function rehearse(plan,events){
    return {state,refunded,duplicate:false};
  });
 }
-module.exports={preview,forOrder,rehearse};
+module.exports={splitDraft,preview,forOrder,rehearse};

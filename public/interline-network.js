@@ -152,11 +152,11 @@ function mount(root,{prefix,request}){
     host.textContent="Calculando…";
     try{
       const p=await api("/orders/"+encodeURIComponent(btn.dataset.preview)+"/finance-preview");
-      host.innerHTML='<p><strong>Simulação sem movimentação financeira</strong></p>'+
+      host.innerHTML='<p><strong>Simulação PIX · Cobrança central pela Postal</strong></p>'+
        '<p>Venda '+brl(p.grossCents)+' · Tarifa PIX estimada '+brl(p.feeCents)+' · Líquido '+brl(p.netCents)+'</p>'+
-       p.beneficiaries.map(x=>'<p>'+esc(x.name)+(x.issuer?" (vendedor, antes da tarifa)":"")+' · '+brl(x.amountCents)+'</p>').join("")+
-       '<p>Repasses externos '+brl(p.transfersCents)+' · Saldo do vendedor '+brl(p.sellerNetCents)+'</p>'+
-       '<p>Margem comercial após tarifa '+brl(p.marginAfterFeeCents)+'. A simulação desconta a tarifa do vendedor e soma as etapas da mesma empresa.</p>'+
+       p.beneficiaries.map(x=>'<p>'+esc(x.name)+(x.issuer?" (retido na Postal)":" (repasse)")+(x.seller?" · vendedor":"")+' · '+brl(x.amountCents)+'</p>').join("")+
+       '<p>Total de repasses '+brl(p.transfersCents)+' · Retido na Postal '+brl(p.postalRetainedCents)+'</p>'+
+       '<p>Margem do vendedor após tarifa '+brl(p.marginAfterFeeCents)+'. A tarifa estimada sai da margem do vendedor. Nenhuma cobrança ou transferência é feita.</p>'+
        p.warnings.map(w=>'<p class="interline-warning">'+esc(w)+'</p>').join("")+
        (p.rehearsal?'<small>Cenário fictício com confirmação, recebimento, evento duplicado ignorado e estorno integral. Nenhuma carteira foi validada.</small>':"");
     }catch(error){host.textContent=error.message;}
