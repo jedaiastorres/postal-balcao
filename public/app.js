@@ -1445,7 +1445,7 @@ $$(`input[name="documentType"]`).forEach(radio => radio.addEventListener("change
   $("#invoiceField").classList.toggle("hidden", !showsKey);
   $("#invoiceField").firstChild.textContent=documentType==="dce"?"Chave da DC-e*":"Chave / número da NF-e*";
   $("#invoiceNumber").required = showsKey;
-  $("#invoiceNumber").pattern = documentType==="dce" ? "[0-9]{44}" : "";
+  if(documentType==="dce") $("#invoiceNumber").pattern="[0-9]{44}"; else $("#invoiceNumber").removeAttribute("pattern");
 }));
 
 async function fillAddressFromCep(prefix) {
@@ -1698,6 +1698,12 @@ function openOrderEditor(order){
     return toast("A edição está bloqueada: a transportadora já pode ter registrado esta postagem.","error");
   }
   state.editingOrderId=order.id;
+  $("#attachInvoiceField")?.remove();
+  if(order.canAttachInvoice){
+    $("#editOrderForm").insertAdjacentHTML("afterbegin",`<label id="attachInvoiceField">Vincular NF-e do remetente (opcional)
+      <input id="attachInvoice" inputmode="numeric" maxlength="44" pattern="[0-9]{44}" placeholder="Chave de 44 dígitos">
+      <small>Confira destinatário, itens e valor. Após salvar, a chave não poderá ser substituída aqui. A emissão continua manual.</small></label>`);
+  }
   $("#editOrderTitle").textContent="Corrigir pedido #"+String(order.id||"").slice(0,8).toUpperCase();
   for(const [label,party] of [["Sender",order.sender||{}],["Recipient",order.recipient||{}]]){
     editablePartyFields.forEach((field,index)=>{
@@ -1725,7 +1731,7 @@ $("#editOrderForm")?.addEventListener("submit",async event=>{
   ]));
   try{
     const result=await api("/api/orders/"+encodeURIComponent(orderId)+"/shipping-details",{
-      method:"PATCH",body:JSON.stringify({sender:party("Sender"),recipient:party("Recipient")})
+      method:"PATCH",body:JSON.stringify({sender:party("Sender"),recipient:party("Recipient"),attachInvoice:$("#attachInvoice")?.value.trim()||undefined})
     });
     closeOrderEditor();
     toast(result.message||"Dados atualizados no pedido original.");
@@ -2860,6 +2866,8 @@ $("#shipmentForm")?.addEventListener("submit", async event => {
     toast("Revise a declaração de conteúdo.", "error");
     return;
   }
+  if(!currentInvoiceNumber() && (/j\s*&?\s*t\b|jtexpress/i.test(state.selectedOption.transportadora||"") || String(state.selectedOption.codigoServico).toUpperCase()==="EZ") &&
+    !window.confirm("A J&T exige NF-e para vendas. Confirme que esta remessa não é uma venda e que a declaração contém os itens e valores reais. Para informar a nota, clique em Cancelar.")) return;
   try { fiscalFormDocumentMetadata(); }
   catch (error) { toast(error.message,"error"); return; }
 

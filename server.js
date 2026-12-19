@@ -667,7 +667,7 @@ function providerFailureText(error) {
   if (data && typeof data === "object") {
     const candidates = [
       data.message, data.error, data.description, data.detail,
-      data.data?.message, data.data?.error, data.data?.description
+      data.data?.message, data.data?.error, data.data?.description, data.data?.errors, data.errors, data.data?.validation, data.data?.details, typeof data.data==="string"?data.data:null
     ].filter(Boolean);
     if (Array.isArray(data.errors)) {
       for (const item of data.errors) candidates.push(item?.message || item?.description || item?.error || item?.code);
@@ -1425,7 +1425,7 @@ async function createShipmentFromOrderUnlocked(order) {
       for(const [key,item] of Object.entries(value)){
         if(/^(postal_service_name|postal_company_id|declaration|receipt|value|quantity|description)$/i.test(key))
           safeFieldHints.add(key);
-        if(["errors","validation","details"].includes(key))extractFields(item);
+        if(["errors","validation","details","data"].includes(key))extractFields(item);
       }
     };
     extractFields(responseBody);
@@ -1580,6 +1580,7 @@ function publicOrder(order) {
     providerPaymentAttempts: Number(order.provider_payment_attempts || 0),
     providerPaymentLastError: shipmentCorrections.providerErrorSummary(order.provider_payment_last_error),
     canEditShippingDetails: shipmentCorrections.canEditOrder(order),
+    canAttachInvoice: shipmentCorrections.canAttachInvoice(order),
     canReprocessShipment: shipmentCorrections.canRetryShipment(order),
     clientUserId: order.client_user_id || null,
     firstMileType: order.first_mile_type || "",
@@ -2514,6 +2515,9 @@ app.post("/api/client/orders", requireAuth, requireRole("CLIENT"), async (req,re
     const sender=body.sender||{},recipient=body.recipient||{};
     const items=Array.isArray(body.items)?body.items:[];
     validateFreightParties(sender,recipient,items);
+    shipmentCorrections.validateDeclaration(selection,items,body.invoiceNumber);
+    if (Number(selection.postalCompanyId)===5 && body.invoiceNumber && String(body.invoiceNumber).trim().slice(20,22)!=="99")
+      fiscalLookup.validateKey(String(body.invoiceNumber).trim());
     if(ownRegional && (!postalRegional.matchesCity(sender.city,selection.package?.ownRoute?.originCity) ||
       !postalRegional.matchesCity(recipient.city,selection.package?.ownRoute?.destinationCity))){
       return res.status(400).json({error:"A cidade informada não corresponde à rota Postal Regional cotada. Corrija o endereço ou faça outra cotação."});
@@ -5159,11 +5163,19 @@ app.patch("/api/orders/:id/shipping-details",requireAuth,requireRole("ADMIN","ST
         !postalRegional.matchesCity(recipient.city,order.package_data?.ownRoute?.destinationCity))) {
       return res.status(400).json({error:"A cidade deve corresponder à rota já contratada. Para mudar o trajeto, solicite revisão da cotação."});
     }
-    const changed=await db.updateOrderShippingParties(order.id,scopeForUser(req.user),sender,recipient);
+    let invoice=null;
+    if(req.body?.attachInvoice){
+      if(!shipmentCorrections.canAttachInvoice(order) || shipmentCreationLocks.has(order.id))
+        return res.status(409).json({error:"Não é possível anexar uma nota a este pedido. Atualize a página."});
+      invoice=fiscalLookup.validateKey(String(req.body.attachInvoice).trim());
+      if(invoice.slice(6,20)!==cleanDigits(order.sender.document) || cleanDigits(sender.document)!==cleanDigits(order.sender.document))
+        return res.status(400).json({error:"O emitente da NF-e deve corresponder ao CNPJ do remetente original."});
+    }
+    const changed=await db.updateOrderShippingParties(order.id,scopeForUser(req.user),sender,recipient,invoice);
     if(!changed)return res.status(409).json({error:"O pedido mudou de situação durante a edição; atualize antes de tentar novamente."});
     await db.addOrderEvent(order.id,"SHIPPING_DETAILS_CORRECTED","Dados cadastrais corrigidos",
       "Remetente e destinatário revisados. Cotação, pagamento, valores, CEP e volumes preservados.");
-    await audit(req,"EDIT_ORDER_SHIPPING_DETAILS","FREIGHT_ORDER",order.id,{status:order.status});
+    await audit(req,"EDIT_ORDER_SHIPPING_DETAILS","FREIGHT_ORDER",order.id,{status:order.status,invoiceAttached:Boolean(invoice)});
     const updated=await db.getOrder(order.id,scopeForUser(req.user));
     res.json({ok:true,order:publicOrderForUser(updated,req.user),
       message:shipmentCorrections.canRetryShipment(updated)
@@ -5250,6 +5262,9 @@ app.post("/api/orders", requireAuth, requireRole("ADMIN","STORE_OWNER","STORE_CL
     const recipient = body.recipient || {};
     const items = Array.isArray(body.items) ? body.items : [];
     validateFreightParties(sender, recipient, items);
+    shipmentCorrections.validateDeclaration(selection,items,body.invoiceNumber);
+    if (Number(selection.postalCompanyId)===5 && body.invoiceNumber && String(body.invoiceNumber).trim().slice(20,22)!=="99")
+      fiscalLookup.validateKey(String(body.invoiceNumber).trim());
     if (postalRegional.isOwnSelection(selection) &&
         (!postalRegional.matchesCity(sender.city,selection.package?.ownRoute?.originCity) ||
          !postalRegional.matchesCity(recipient.city,selection.package?.ownRoute?.destinationCity))) {

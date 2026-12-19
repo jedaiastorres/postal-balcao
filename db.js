@@ -541,11 +541,14 @@ async function listOrders(partnerEmail, limit = 100) {
 }
 
 // Só corrige cadastro de pedidos sem envio remoto confirmado: jamais altera preço ou pagamento.
-async function updateOrderShippingParties(id, scope, sender, recipient) {
+async function updateOrderShippingParties(id, scope, sender, recipient, invoice=null) {
   const storeId=scope?.storeId||null;
   const {rows}=await requireDb().query(`
     UPDATE freight_orders SET
-      sender=$3::jsonb, recipient=$4::jsonb, updated_at=NOW()
+      sender=$3::jsonb, recipient=$4::jsonb, updated_at=NOW(),
+      invoice_number=COALESCE($5::text,invoice_number),
+      package_data=CASE WHEN $5::text IS NULL THEN package_data ELSE
+        jsonb_set(package_data,'{fiscalDocument}',jsonb_build_object('type','NFE','key',$5::text,'source','USER_SUPPLIED')) END
     WHERE id=$1
       AND ($2::uuid IS NULL OR store_id=$2::uuid)
       AND status IN ('SHIPMENT_ERROR','PROVIDER_PAYMENT_PENDING','PAYMENT_SETUP_PENDING','PARTNER_FINANCIAL_SETUP_REQUIRED')
@@ -554,8 +557,13 @@ async function updateOrderShippingParties(id, scope, sender, recipient) {
       AND NULLIF(label_a4_url,'') IS NULL
       AND NULLIF(label_a6_url,'') IS NULL
       AND COALESCE(provider_payment_status,'') <> 'PROCESSING'
+      AND ($5::text IS NULL OR (payment_status='PAID' AND status='PROVIDER_PAYMENT_PENDING'
+        AND provider_payment_status='REJECTED_INPUT' AND NOT is_simulation
+        AND NULLIF(invoice_number,'') IS NULL AND NULLIF(provider_payment_ref,'') IS NULL
+        AND package_count=1 AND shipment_volumes='[]'::jsonb
+        AND NULLIF(package_data#>>'{fiscalDocument,key}','') IS NULL))
     RETURNING id,store_id,status,updated_at
-  `,[id,storeId,JSON.stringify(sender),JSON.stringify(recipient)]);
+  `,[id,storeId,JSON.stringify(sender),JSON.stringify(recipient),invoice]);
   return rows[0]||null;
 }
 

@@ -84,6 +84,35 @@ function correctedParty(previous, submitted, label) {
   return value;
 }
 
+function canAttachInvoice(order) {
+  return canEditOrder(order) && order.payment_status==="PAID" &&
+    order.status==="PROVIDER_PAYMENT_PENDING" && order.provider_payment_status==="REJECTED_INPUT" &&
+    !order.invoice_number && !order.package_data?.fiscalDocument?.key &&
+    !order.provider_payment_ref && !order.shipment_volumes?.length &&
+    order.package_data?.carrierMode!=="POSTAL_OWN" &&
+    Number(order.package_count||1)===1 && (order.package_data?.volumes?.length||1)===1;
+}
+
+function validateDeclaration(selection,items,invoice) {
+  if (selection.carrierMode==="POSTAL_OWN" || selection.package?.carrierMode==="POSTAL_OWN" || String(invoice||"").trim()) return;
+  const fail=message=>{throw Object.assign(new Error(message),{status:422});};
+  const volumes=selection.package?.volumes||[];
+  if (volumes.length>1 && items.length>1) fail("Informe a composição de cada volume em envios separados antes de pagar.");
+  let total=0;
+  for (const item of items) {
+    const size=[...String(item.description||"").trim()].length;
+    const qty=Number(item.quantity), cents=Number(item.value)*100;
+    if(size<3 || size>50) fail("A descrição de cada item deve ter de 3 a 50 caracteres.");
+    if(!Number.isInteger(qty)||qty<1||qty>1000) fail("A quantidade por item deve ser inteira, de 1 a 1.000.");
+    if(item.value==null || !String(item.value).trim() || !Number.isFinite(cents)||cents<0||Math.abs(cents-Math.round(cents))>0.00001)
+      fail("Revise o valor unitário de cada item. Use até duas casas decimais.");
+    total+=qty*Math.round(cents);
+  }
+  if(volumes.length>1 && volumes.some(v=>!(Number(v.declaredValue)>0))) fail("Informe o valor real de cada volume antes de pagar.");
+  const quoted=Number(selection.package?.declaredValue);
+  if(quoted>0 && Math.round(quoted*100)!==total) fail("A soma dos itens difere do valor declarado na cotação. Confira quantidades e valores antes de pagar.");
+}
+
 function providerErrorSummary(input) {
   const raw=String(input||"").toLowerCase();
   const invalidService=/postal_service_name|servi[cç]o postal.*inv[aá]lid|nome do servi[cç]o postal|servi[cç]o selecionado|mapeamento do servi[cç]o/i.test(raw);
@@ -92,8 +121,13 @@ function providerErrorSummary(input) {
     return "A integração recusou o serviço selecionado e o valor da declaração. O cadastro do cliente não resolve isso; é necessária correção da integração transportadora.";
   if (invalidService)
     return "O serviço postal selecionado foi rejeitado pela transportadora. Revise o mapeamento do serviço antes da emissão.";
-  if (invalidDeclaration)
-    return "O valor da declaração de conteúdo foi rejeitado. Não altere o valor real sem confirmar a regra da transportadora.";
+  if (invalidDeclaration) {
+    if (/descri[cç][aã]o|\.description\b/.test(raw)) return "Declaração recusada. Confira a descrição dos itens (3 a 50 caracteres).";
+    if (/quantidade|\.quantity\b/.test(raw)) return "Declaração recusada. Confira a quantidade de cada item (1 a 1.000).";
+    if (/limite|máximo|maxim|excede|maior que|até r\$/i.test(raw) && /valor|value/.test(raw))
+      return "Declaração recusada por limite de valor. Preserve o valor real e confira a documentação aceita.";
+    return "Declaração recusada. Confira os itens e valores reais. Para venda via J&T, vincule a NF-e antes de reprocessar.";
+  }
   if (/cpfcnpj|cpf\/cnpj|cpf|cnpj|documento|document/.test(raw))
     return "Documento rejeitado. Confira o CPF/CNPJ do remetente e destinatário.";
   if (/logradouro|endereço|endereco|bairro|neighborhood|street|address/.test(raw))
@@ -110,4 +144,4 @@ function providerErrorSummary(input) {
   return "A transportadora não concluiu a emissão. Confira os dados e o histórico; se já houve tentativa, solicite conferência antes de repetir.";
 }
 
-module.exports={validDocument,canEditOrder,canRetryShipment,correctedParty,providerErrorSummary};
+module.exports={canAttachInvoice,validateDeclaration,validDocument,canEditOrder,canRetryShipment,correctedParty,providerErrorSummary};
