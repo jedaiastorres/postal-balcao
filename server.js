@@ -6148,7 +6148,7 @@ async function start() {
     console.error("GO_LIVE_DIAGNOSTICS_FAIL",error.message);
   }
 
-  if (ASAAS_SELF_TEST_ON_BOOT && asaas.configured() && asaasPixReady) {
+  if (ASAAS_SELF_TEST_ON_BOOT && asaas.configured() && asaasPixReady && env.keyEnvironment==="sandbox" && env.urlEnvironment==="sandbox") {
     try {
       const test=await asaas.selfTestCheckout();
       console.log("ASAAS_SELF_TEST_OK",test.status||"OK");

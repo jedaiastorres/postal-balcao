@@ -68,3 +68,8 @@ test("persistência bloqueia coleta de tenant pausado e ponto de outra empresa",
     assert.equal((await collections.listCollections(pool,a)).length,1);
   }finally{await pg.close();}
 });
+
+test("checkout de autoteste na inicialização requer chave e destino sandbox",()=>{
+  const source=fs.readFileSync(require.resolve("../server"),"utf8");
+  assert.match(source,/if \(ASAAS_SELF_TEST_ON_BOOT && asaas.configured\(\) && asaasPixReady && env.keyEnvironment==="sandbox" && env.urlEnvironment==="sandbox"\) \{\s*try \{\s*const test=await asaas.selfTestCheckout\(\)/);
+});
