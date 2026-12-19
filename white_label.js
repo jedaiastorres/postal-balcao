@@ -1,4 +1,5 @@
 "use strict";
+const activation=require("./white_label_activation");
 const {validDocument}=require("./shipment_corrections");
 const digits=value=>String(value??"").replace(/\D/g,"");
 const bad=(message)=>Object.assign(new Error(message),{status:400});
@@ -55,7 +56,8 @@ function whiteLabelCarrierDTO(row){
     logoUrl:row.logo_url||"",brandPrimary:row.brand_primary||"#d7083b",
     brandSecondary:row.brand_secondary||"#222638",notes:row.notes||"",
     status:row.status,createdAt:row.created_at,updatedAt:row.updated_at,
-    operationalEnabled:false
+    ...activation.capabilities(row),
+    operationalChangedAt:row.operational_changed_at||null
   };
 }
 module.exports={normalizeWhiteLabelCarrier,whiteLabelCarrierDTO};

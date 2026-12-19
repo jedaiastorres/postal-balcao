@@ -2594,18 +2594,35 @@ function renderWhiteLabels(){
         <div><h4>${escapeHtml(carrier.brandName)}</h4><small>${escapeHtml(carrier.code)} · ${escapeHtml(carrier.baseCity)}/${escapeHtml(carrier.baseState)}</small></div>
         <span class="white-label-dot" style="background:${primary}"></span>
       </div>
-      <div class="white-label-status">Cadastro em homologação · sem acesso operacional</div>
+      <div class="white-label-status">${carrier.operationalEnabled?"Operação liberada · financeiro bloqueado":"Configuração e cotações · operação pendente"}</div>
       <small>CNPJ: ${escapeHtml(carrier.cnpj)} · Contato: ${escapeHtml(carrier.adminName)}</small>
       <small>Remuneração Postal: <strong>${escapeHtml(fees)}</strong></small>
       <small>Comissão do White Label em fretes integrados: ${Number(carrier.integratedCommissionPercent||0).toLocaleString("pt-BR",{maximumFractionDigits:2})}%</small>
-      <small>Asaas: ${carrier.asaasWalletId?"Wallet informada (não ativa)":"Carteira pendente"}</small>
+      <small>Asaas: ${carrier.asaasWalletId?"Wallet informada (não validada)":"Carteira pendente"}</small>
+      <small>Financeiro e emissão: bloqueados — integração por empresa pendente.</small>
       <div class="white-label-actions">
+        <button class="primary" type="button" data-operational-white-label="${escapeHtml(carrier.id)}">${carrier.operationalEnabled?"Pausar novas operações":"Liberar operação sem financeiro"}</button>
         <button class="ghost" type="button" data-edit-white-label="${escapeHtml(carrier.id)}">Editar cadastro</button>
         <button class="primary" type="button" data-provision-white-label="${escapeHtml(carrier.id)}">Gerar / redefinir acesso</button>
         <a class="ghost link-like" href="/wl/${encodeURIComponent(carrier.code)}" target="_blank" rel="noopener">Abrir painel</a>
       </div>
     </div>`;
   }).join(""):'<div class="empty-state">Nenhuma transportadora cadastrada. Preencha o formulário ao lado para registrar sua primeira empresa White Label.</div>';
+  host.querySelectorAll("[data-operational-white-label]").forEach(button=>button.addEventListener("click",async()=>{
+    const carrier=state.whiteLabelCarriers.find(item=>item.id===button.dataset.operationalWhiteLabel);
+    if(!carrier)return;
+    const enabled=!carrier.operationalEnabled;
+    if(!window.confirm((enabled?"Liberar coletas internas e novas solicitações de rede para ":"Pausar novas operações de ")+carrier.brandName+"? Cobranças, repasses e emissão continuam bloqueados."))return;
+    button.disabled=true;
+    try{
+      await api("/api/admin/white-label-carriers/"+encodeURIComponent(carrier.id)+"/operational",{
+        method:"PATCH",body:JSON.stringify({enabled})
+      });
+      await loadWhiteLabels();
+      toast(enabled?"Operação sem financeiro liberada.":"Novas operações pausadas.");
+    }catch(error){toast(error.message,"error");}
+    finally{button.disabled=false;}
+  }));
   host.querySelectorAll("[data-provision-white-label]").forEach(button=>button.addEventListener("click",async()=>{
     const carrier=state.whiteLabelCarriers.find(item=>item.id===button.dataset.provisionWhiteLabel);
     if(!carrier)return;

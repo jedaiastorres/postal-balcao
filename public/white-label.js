@@ -27,6 +27,9 @@ async function api(url,options={}){
 }
 function applyBrand(brand){
   state.brand=brand;
+  $("#wlOperationalStatus").textContent=brand.operationalEnabled?"Operação liberada · financeiro bloqueado":"Configuração e cotações · operação pendente";
+  $$("#wlCollectionForm button[type=submit]").forEach(button=>button.disabled=!brand.operationalEnabled);
+  if($("#wlQuoteCollectionShortcut"))$("#wlQuoteCollectionShortcut").disabled=!brand.operationalEnabled;
   document.title=(brand.name||"Transportadora")+" · White Label";
   $("#brandTitle").textContent=brand.name;
   $("#loginBrandTitle").textContent=brand.name;
@@ -145,8 +148,10 @@ $("#loginForm").addEventListener("submit",async event=>{
     const data=await api("/api/wl/login",{method:"POST",body:JSON.stringify({
       code,email:$("#loginEmail").value,password:$("#loginPassword").value
     })});
+    if(data.brand)applyBrand(data.brand);
     showAuth(data.account,data.csrf,{walletConfigured:false});
     const fresh=await api("/api/wl/session");
+    if(fresh.brand)applyBrand(fresh.brand);
     state.finance=fresh.finance;
     $("#walletStatus").textContent=fresh.finance.walletConfigured
       ?"Carteira cadastrada; homologação e split ainda pendentes."
@@ -718,6 +723,6 @@ $("#copyCredentials").addEventListener("click",async()=>{
   try{
     await loadBrand();
     const current=await api("/api/wl/session").catch(()=>null);
-    if(current?.ok)showAuth(current.account,current.csrf,current.finance);
+    if(current?.ok){if(current.brand)applyBrand(current.brand);showAuth(current.account,current.csrf,current.finance);}
   }catch(error){errorText(error.message);}
 })();

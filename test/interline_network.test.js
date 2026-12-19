@@ -86,7 +86,7 @@ test("testa inserções, aceitações e bloqueio de operação usando PostgreSQL
    connect:async()=>({query:(q,p)=>database.query(q,p||[]),release(){}})
  };
  try{
-   await database.exec("CREATE TABLE white_label_carriers(id UUID PRIMARY KEY);");
+   await database.exec("CREATE TABLE white_label_carriers(id UUID PRIMARY KEY, operational_enabled BOOLEAN NOT NULL DEFAULT FALSE);");
    await database.query("INSERT INTO white_label_carriers(id) VALUES($1),($2)",[tenantA,tenantB]);
    await data.init(pool);
    await data.ensureMember(pool,wlA,"Transportadora A",tenantA);
@@ -103,6 +103,17 @@ test("testa inserções, aceitações e bloqueio de operação usando PostgreSQL
    const first=await data.addLane(pool,wlA,laneForm("COLLECTION",1500));
    const middle=await data.addLane(pool,"POSTAL",laneForm("TRANSFER",2000));
    const last=await data.addLane(pool,wlB,laneForm("DELIVERY",2500));
+   // Neither White Label can advertise while operational access is pending.
+   const paused=await data.discover(pool,{origin:"68515000",destination:"68500000",weight:1000});
+   assert.deepEqual(paused.map(x=>x.operator_key),["POSTAL"]);
+   await database.query("UPDATE white_label_carriers SET operational_enabled=TRUE WHERE id=$1",[tenantA]);
+   const oneActive=await data.discover(pool,{origin:"68515000",destination:"68500000",weight:1000});
+   assert.equal(oneActive.length,2);
+   const blockedRequest=rules.normalizeRequest({requestKey,origin:"68515000",destination:"68500000",weight:1000,
+     senderName:"Remetente",recipientName:"Destinatário",priceCents:12000,laneIds:[first.id,middle.id,last.id]});
+   await assert.rejects(()=>data.requestService(pool,wlA,"usuario-a",blockedRequest,{percent:20,fixed:1}),/Etapa indisponível/);
+   await assert.rejects(()=>data.requestService(pool,wlB,"usuario-b",blockedRequest,{percent:20,fixed:1}),/Ative a participação/);
+   await database.query("UPDATE white_label_carriers SET operational_enabled=TRUE WHERE id=$1",[tenantB]);
    const offers=await data.discover(pool,{origin:"68515000",destination:"68500000",weight:1000});
    assert.equal(offers.length,3);
    const request=rules.normalizeRequest({requestKey,origin:"68515000",destination:"68500000",weight:1000,

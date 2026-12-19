@@ -1,4 +1,5 @@
 "use strict";
+const activation=require("./white_label_activation");
 
 const digit = value => String(value ?? "").replace(/\D/g, "");
 const fail = message => Object.assign(new Error(message), {status:400});
@@ -75,6 +76,6 @@ function publicBrand(carrier){
     logoUrl:carrier.logo_url||"",primary:carrier.brand_primary||"#d7083b",
     secondary:carrier.brand_secondary||"#222638",
     baseCity:carrier.base_city,baseState:carrier.base_state,
-    homologation:true,shippingEnabled:false,paymentEnabled:false};
+    homologation:carrier.operational_enabled!==true,...activation.capabilities(carrier)};
 }
 module.exports={normalizeTariff,validateQuote,pricedTariff,publicBrand,normalizeBrand,normalizePoint};

@@ -49,7 +49,8 @@ async function createCollection(pool,carrierId,actorId,data,pointId){
       (id,carrier_id,point_id,request_key,created_by,requester_name,requester_phone,
        requester_document,package_count,address,scheduled_for,notes,status)
       SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::timestamptz,$12,$13
-      WHERE ($3::uuid IS NULL OR EXISTS (
+      WHERE EXISTS (SELECT 1 FROM white_label_carriers WHERE id=$2 AND operational_enabled=TRUE)
+      AND ($3::uuid IS NULL OR EXISTS (
         SELECT 1 FROM wl_points p WHERE p.carrier_id=$2 AND p.id=$3 AND p.active=TRUE))
       ON CONFLICT (carrier_id,request_key) DO NOTHING RETURNING *`,
     [randomUUID(),carrierId,pointId,data.requestKey,actorId,
