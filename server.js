@@ -19,6 +19,7 @@ const publicPoints = require("./public_points");
 const publicQuote = require("./public_quote");
 const custody = require("./custody");
 const quotePricing = require("./quote_pricing");
+const sync = require("./shipment_sync");
 const shipmentCorrections = require("./shipment_corrections");
 const providerServiceMapping = require("./provider_service_mapping");
 const whiteLabel = require("./white_label");
@@ -981,11 +982,8 @@ function shipmentFromProviderCart(cart, expectedVolumeCount = 1) {
   const first = volumes[0] || {};
   const firstRaw = packages[0] || {};
   const cartTracking = cart?.tracking_code || cart?.trackingCode || "";
-  const rawPaid = firstRaw?.paid ?? cart?.paid ?? firstRaw?.is_paid ?? cart?.is_paid ?? null;
-  const providerPaid = rawPaid === null || rawPaid === undefined
-    ? null
-    : (rawPaid === true || rawPaid === 1 || String(rawPaid).toLowerCase() === "true" || String(rawPaid).toLowerCase() === "paid");
-  const providerStatus = String(firstRaw?.status || cart?.status || firstRaw?.status_label || cart?.status_label || "");
+  const providerPaid=sync.cartPayment(cart,packages);
+  const providerStatus=String(firstRaw.status_label||cart?.status_label||firstRaw.status||cart?.status||firstRaw.postal_status||"");
   const shipment = {
     cartId:cart?.id || cart?.cart_id || packages[0]?.cart_id || null,
     packageId:first.packageId || null,
@@ -1005,7 +1003,7 @@ function shipmentFromProviderCart(cart, expectedVolumeCount = 1) {
     ? Boolean(shipment.trackingCode && (shipment.labelA6Url || shipment.labelA4Url))
     : enoughVolumes && volumes.slice(0,expected).every(v => v.trackingCode && (v.labelA6Url || v.labelA4Url));
 
-  shipment.ready = readyVolumes;
+  shipment.ready = readyVolumes && providerPaid!==false;
   shipment.expectedVolumeCount = expected;
   return shipment;
 }
@@ -1019,12 +1017,8 @@ async function refreshShipmentFromProvider(order) {
   const payload = result.data || {};
   let cart = payload.data || payload;
   const expected = Number(order.package_count || order.package_data?.volumes?.length || 1);
-  if(cart?.id && String(cart.id)!==String(order.conect_cart_id)) throw Error("Referência de carrinho divergente.");
+  await sync.enrichCart(cart,order.conect_cart_id,providerFetch);
   let shipment = shipmentFromProviderCart(cart, expected);
-  if(shipment.providerPaid===null && !shipment.ready){
-    const fields=obj=>Object.keys(obj||{}).filter(key=>/^[a-z_]{2,48}$/i.test(key)).slice(0,60);
-    console.info("CONECT_CART_FIELDS",JSON.stringify({cart:fields(cart),pkg:fields(cart?.packages?.[0]||cart?.package?.[0]),payment:fields(cart?.payment)}));
-  }
 
   // A ConectEnvios libera uma URL assinada de impressão antes de preencher o rastreio.
   // Ao abrir essa URL para um envio já pago, a plataforma materializa a etiqueta e
