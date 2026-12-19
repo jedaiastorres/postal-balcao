@@ -609,6 +609,24 @@ function quoteCarrierMark(option){
     (src?'<img class="wl-quote-carrier-logo" src="'+esc(src)+'" alt="Logomarca de '+esc(name)+'" width="100" height="40" loading="lazy" decoding="async">':"")+
     fallback+'</span>';
 }
+function quotePrice(option,role){
+  const price='<span>Frete</span><strong>'+money(option.total)+'</strong>';
+  if(role!=="WL_MASTER"||option.masterShare==null)
+    return '<div class="result-block">'+price+'</div>';
+  const detail=(option.pointShare>0?'<small>Ponto parceiro: '+money(option.pointShare)+'</small>':"")+
+    (option.postalShare!=null?'<small>Postal: '+money(option.postalShare)+'</small>':"");
+  return '<button type="button" class="result-block result-price price-reveal" aria-pressed="false">'+
+    '<span class="wl-customer-price">'+price+'<small>Passe o mouse ou toque para ver sua comissão</small></span>'+
+    '<span class="wl-earning"><span>Sua comissão</span><strong>'+money(option.masterShare)+'</strong>'+detail+'</span></button>';
+}
+function bindCommission(button){
+  const reveal=show=>button.setAttribute("aria-pressed",String(show));
+  button.onpointerenter=e=>{if(e.pointerType==="mouse")reveal(true);};
+  button.onpointerleave=e=>{if(e.pointerType==="mouse")reveal(false);};
+  button.onclick=()=>reveal(button.getAttribute("aria-pressed")!=="true");
+  button.onblur=()=>reveal(false);
+  button.onkeydown=e=>{if(e.key==="Escape")reveal(false);};
+}
 function activateQuoteLogoFallbacks(){
   $$("#quoteResults .wl-quote-carrier-logo").forEach(img=>{
     img.addEventListener("error",()=>{
@@ -666,25 +684,18 @@ $("#quoteForm").addEventListener("submit",async event=>{
           const service=esc(option.name||"Serviço");
           const type=own?"Rota própria":"Transportadora integrada";
           const deadline=Number(option.days)>0?Number(option.days)+" dia(s) previstos":"Prazo sob consulta";
-          const earning=state.account.role==="WL_MASTER" && option.masterShare!=null
-            ?'<small>MASTER White Label: '+money(option.masterShare)+'</small>'+
-              '<small>Ponto parceiro: '+money(option.pointShare||0)+'</small>'+
-              (option.postalShare!=null
-                ?'<small>Postal (rota própria): '+money(option.postalShare)+'</small>'
-                :'<small>Rede integrada: margem Postal e custo do provedor apurados internamente.</small>')
-            :"";
           const badge=option.total===cheapest?"Menor preço":option.days===fastest?"Mais rápido":"";
           return '<div class="result-card quote-option"><div class="wl-quote-carrier-profile">'+
             quoteCarrierMark(option)+
             '<div class="wl-quote-carrier-copy"><small class="quote-source">'+esc(type)+'</small>'+
             '<strong>'+carrier+'</strong><span>'+service+'</span>'+(badge?'<em class="result-badge">'+badge+'</em>':'')+'</div></div>'+
             '<div class="result-block"><span>Prazo</span><strong>'+esc(deadline)+'</strong></div>'+
-            '<div class="result-block"><span>Frete</span><strong>'+money(option.total)+'</strong>'+
-            (earning?'<details><summary>Comissão</summary>'+earning+'</details>':'')+'</div>'+
+            quotePrice(option,state.account.role)+
             (own?'<small>Somente cotação</small>':'<button class="select-btn" type="button" data-posting="'+index+'">Selecionar</button>')+'</div>';
         }).join("")
       :'<div class="empty">Nenhuma opção disponível para os dados informados. Verifique as rotas e tente novamente.</div>';
     activateQuoteLogoFallbacks();
+    $$("#quoteResults .price-reveal").forEach(bindCommission);
     $$("#quoteResults [data-posting]").forEach(btn=>btn.onclick=()=>editPosting(options[btn.dataset.posting],Object.fromEntries(params)));
   }catch(error){
     $("#quoteResults").textContent="";
