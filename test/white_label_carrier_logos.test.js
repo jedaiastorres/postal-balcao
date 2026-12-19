@@ -71,3 +71,15 @@ test("cartão mantém nome, serviço, prazo, valor e comissão ao lado da logo",
   assert.match(css,/@media\(max-width:580px\)/);
   assert.doesNotMatch(html+js,/ConectEnvios/i);
 });
+
+test("preço revela apenas ao MASTER a comissão líquida, inclusive quando zerada",()=>{
+  const context={money:n=>"R$ "+n};
+  vm.runInNewContext(js.match(/function quotePrice\(option,role\)\{[\s\S]*?\n\}/)[0],context);
+  const option={total:100,whiteLabelShare:20,masterShare:15,pointShare:5};
+  const result=context.quotePrice(option,"WL_MASTER");
+  assert.match(result,/Sua comissão<\/span><strong>R\$ 15</);
+  assert.match(result,/Ponto parceiro: R\$ 5/);
+  assert.match(result,/aria-pressed="false"/);
+  assert.match(context.quotePrice({...option,masterShare:0},"WL_MASTER"),/Sua comissão<\/span><strong>R\$ 0</);
+  assert.doesNotMatch(context.quotePrice(option,"WL_OPERATOR"),/comissão|price-reveal|parceiro|R\$ 15/);
+});

@@ -239,8 +239,15 @@ dialog .action-row{display:flex;gap:10px;flex-wrap:wrap}
 #quoteForm .field-card{gap:0}
 #quoteForm .dimension-grid{min-width:0;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(210px,1.25fr)}
 #quoteResults .result-card{grid-template-columns:minmax(250px,1.5fr) 1fr 1fr auto}
-#quoteResults details summary{cursor:pointer;font-size:12px;color:var(--brand)}
-#quoteResults details small{display:block;margin-top:5px}
+#quoteResults .price-reveal{display:grid;align-items:center;width:100%;min-width:0;text-align:left;background:transparent;border:0;color:var(--ink);cursor:pointer}
+#quoteResults .price-reveal:focus-visible{outline:2px solid var(--brand)}
+#quoteResults .price-reveal>span{grid-area:1/1;min-width:0;overflow-wrap:anywhere}
+#quoteResults .price-reveal small{font-size:11px;line-height:1.35;color:var(--muted)}
+#quoteResults .price-reveal[aria-pressed=false] .wl-earning,
+#quoteResults .price-reveal[aria-pressed=true] .wl-customer-price{visibility:hidden}
+#quoteResults .price-reveal[aria-pressed=true]{background:#f5fbf8}
+#quoteResults .wl-customer-price strong{color:var(--ink)}
+#quoteResults .wl-earning strong,#quoteResults .wl-earning span{color:#16734b}
 #quoteResults .select-btn{background:var(--brand);border-color:var(--brand);color:var(--on-brand);min-height:44px}
 .wl-content .wl-summary,.wl-parties{display:grid;gap:18px;grid-template-columns:repeat(2,minmax(0,1fr))}
 .wl-content .wl-summary{grid-template-columns:1fr 2fr 1fr;font-size:12px;color:var(--muted)}
