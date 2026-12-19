@@ -233,3 +233,43 @@ dialog .action-row{display:flex;gap:10px;flex-wrap:wrap}
 @media(max-width:580px){
   .wl-content .wl-fixed-client-item .list-price{align-items:flex-start;width:100%}
 }
+
+/* Cotação, fechamento e histórico compartilham os componentes do Balcão. */
+#quoteForm .number-line input{background:transparent;border:0;padding:0;font-size:25px}
+#quoteForm .field-card{gap:0}
+#quoteForm .dimension-grid{min-width:0;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(210px,1.25fr)}
+#quoteResults .result-card{grid-template-columns:minmax(250px,1.5fr) 1fr 1fr auto}
+#quoteResults details summary{cursor:pointer;font-size:12px;color:var(--brand)}
+#quoteResults details small{display:block;margin-top:5px}
+#quoteResults .select-btn{background:var(--brand);border-color:var(--brand);color:var(--on-brand);min-height:44px}
+.wl-content .wl-summary,.wl-parties{display:grid;gap:18px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.wl-content .wl-summary{grid-template-columns:1fr 2fr 1fr;font-size:12px;color:var(--muted)}
+.wl-summary strong{display:block;color:var(--ink);font-size:17px;margin-top:6px}
+.wl-content .wl-item{grid-template-columns:2fr 1fr 1fr auto;align-items:end;margin:14px 0}
+#postingEditor input[type=radio]{accent-color:var(--brand)}
+#postingEditor article>label{display:inline-block;margin:8px 14px 8px 0;font-size:14px}
+#postingEditor [role=alert]{color:var(--brand);margin:12px 0 0}
+#postingHistory{gap:12px;margin:8px 0 20px}
+.wl-freight{padding:18px;border-radius:14px;border:1px solid var(--line);font-size:14px;overflow-wrap:anywhere}
+.wl-freight.wl-current{border-color:var(--brand)}
+.wl-freight b,.wl-freight .section-head strong:last-child{color:var(--brand)}
+.wl-content .wl-freight p{margin:8px 0}
+.wl-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.wl-actions a{text-decoration:none;font-size:13px;display:inline-flex;align-items:center}
+#freteInfo{margin:14px 0}
+[data-panel=fretes] .section-head,.wl-content .section-head{flex-wrap:wrap}
+@media(max-width:1200px){
+ #quoteForm .dimension-grid,#quoteResults .result-card{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .wl-parties{grid-template-columns:minmax(0,1fr);gap:0}
+ #quoteForm .box-preview{grid-column:auto}
+}
+@media(max-width:760px){
+ .wl-content .wl-item,.wl-content .wl-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .wl-item label:first-child,.wl-summary div:nth-child(2),#quoteResults .wl-quote-carrier-profile,#quoteResults .select-btn{grid-column:1/-1}
+ #quoteForm .box-preview{padding:12px}
+ #quoteForm .cube{display:none}
+ #quoteForm .field-card{padding:12px}
+ #quoteForm .field-card small{display:none}
+ .wl-actions a{width:100%;justify-content:center}
+ .wl-content .intro{flex-wrap:wrap}
+}
