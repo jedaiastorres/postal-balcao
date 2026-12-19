@@ -2,6 +2,7 @@
 
 const path=require("node:path");
 const crypto=require("node:crypto");
+const activation=require("./white_label_activation");
 const wlDb=require("./white_label_tenant_db");
 const logic=require("./white_label_tenant");
 const hybrid=require("./white_label_hybrid_quote");
@@ -362,7 +363,7 @@ function register({app,db,requireAuth,requireRole,signSession,verifySession,
     res.json({ok:true,csrf:verifySession(parseCookies(req).wl_session).csrf,
       account:maskAccount(req.wl.account),brand:logic.publicBrand(req.wl.carrier),
       finance:{walletConfigured:Boolean(req.wl.carrier.asaas_wallet_id),paymentsEnabled:false,
-               reason:"Operação e split Asaas aguardam homologação."}});
+               reason:"Cobrança, emissão, split e conciliação White Label ainda não implementados."}});
   });
   app.post("/api/wl/password",authenticate,async(req,res)=>{
     const current=String(req.body?.currentPassword||"");
@@ -507,7 +508,7 @@ function register({app,db,requireAuth,requireRole,signSession,verifySession,
         message:"Ordens operacionais, sem cobrança, emissão ou repasse automático."});
     }catch(error){safeError(res,error,"Não foi possível consultar as coletas.");}
   });
-  app.post("/api/wl/collections",authenticate,blockNewUsersUntilPasswordChanged,async(req,res)=>{
+  app.post("/api/wl/collections",authenticate,blockNewUsersUntilPasswordChanged,activation.requireOperational,async(req,res)=>{
     try{
       const data=wlCollection.normalizeCollection(req.body);
       const pointId=req.wl.account.role==="WL_OPERATOR"?req.wl.account.point_id:data.pointId;

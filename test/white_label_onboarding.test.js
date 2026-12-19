@@ -47,7 +47,8 @@ test("apenas MASTER pode consultar, criar e editar transportadoras White Label",
     assert.match(server,new RegExp("app\\."+verb+'\\("/api/admin/white-label-carriers",requireAuth,requireRole\\("ADMIN"\\)'));
   }
   assert.match(server,/app\.patch\("\/api\/admin\/white-label-carriers\/:id",requireAuth,requireRole\("ADMIN"\)/);
-  assert.match(server,/operationalEnabled:false/);
+  assert.match(server,/financialEnabled:false/);
+  assert.match(server,/app\.patch\("\/api\/admin\/white-label-carriers\/:id\/operational",requireAuth,requireRole\("ADMIN"\)/);
   assert.doesNotMatch(server,/app\.post\("\/api\/white-label-carriers/);
 });
 test("banco White Label possui chave própria e bloqueia ativação prematura",()=>{

@@ -74,6 +74,9 @@ async function initDb() {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       CONSTRAINT white_label_postal_fee_required CHECK (postal_fee_percent > 0 OR postal_fee_fixed > 0)
     );
+    ALTER TABLE white_label_carriers ADD COLUMN IF NOT EXISTS operational_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE white_label_carriers ADD COLUMN IF NOT EXISTS operational_changed_by UUID;
+    ALTER TABLE white_label_carriers ADD COLUMN IF NOT EXISTS operational_changed_at TIMESTAMPTZ;
     CREATE INDEX IF NOT EXISTS white_label_carriers_created_idx ON white_label_carriers(created_at DESC);
 
     CREATE TABLE IF NOT EXISTS app_users (

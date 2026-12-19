@@ -114,7 +114,7 @@ async function listLanes(pool,key=null,activeNetwork=false){
   "SELECT l.*,m.display_name AS operator_name FROM interline_lanes l "+
   "JOIN interline_members m ON m.operator_key=l.operator_key "+
   "WHERE ($1::text IS NULL OR l.operator_key=$1) "+
-  "AND ($2::boolean=FALSE OR (m.opted_in=TRUE AND l.active=TRUE)) "+
+  "AND ($2::boolean=FALSE OR (m.opted_in=TRUE AND l.active=TRUE AND (m.kind='POSTAL' OR EXISTS (SELECT 1 FROM white_label_carriers c WHERE c.id=m.carrier_id AND c.operational_enabled=TRUE)))) "+
   "ORDER BY l.updated_at DESC LIMIT 300",[key,Boolean(activeNetwork)]);
  return rows;
 }
@@ -141,6 +141,7 @@ async function discover(pool,route){
   "SELECT l.*,m.display_name AS operator_name FROM interline_lanes l",
   "JOIN interline_members m ON m.operator_key=l.operator_key",
   "WHERE m.opted_in=TRUE AND l.active=TRUE",
+  "AND (m.kind='POSTAL' OR EXISTS (SELECT 1 FROM white_label_carriers c WHERE c.id=m.carrier_id AND c.operational_enabled=TRUE))",
   "AND l.min_weight<=$3 AND l.max_weight>=$3",
   "AND ((l.stage='COLLECTION' AND $1 BETWEEN l.origin_start AND l.origin_end)",
   "OR (l.stage='DELIVERY' AND $2 BETWEEN l.destination_start AND l.destination_end)",
@@ -163,12 +164,12 @@ async function requestService(pool,sellerKey,userId,request,postalTerms){
    [sellerKey,request.requestKey]);
   if(existing.rows[0])return {id:existing.rows[0].id,created:false};
   const seller=await tx.query(
-   "SELECT opted_in FROM interline_members WHERE operator_key=$1 FOR SHARE",[sellerKey]);
+   "SELECT m.opted_in FROM interline_members m WHERE m.operator_key=$1 AND (m.kind='POSTAL' OR EXISTS (SELECT 1 FROM white_label_carriers c WHERE c.id=m.carrier_id AND c.operational_enabled=TRUE)) FOR SHARE OF m",[sellerKey]);
   if(!seller.rows[0]?.opted_in)throw denied("Ative a participação na rede antes de solicitar.");
   const {rows}=await tx.query(
    "SELECT l.*,m.opted_in FROM interline_lanes l "+
    "JOIN interline_members m ON m.operator_key=l.operator_key "+
-   "WHERE l.id=ANY($1::uuid[]) FOR SHARE OF l,m",[request.laneIds]);
+   "WHERE l.id=ANY($1::uuid[]) AND (m.kind='POSTAL' OR EXISTS (SELECT 1 FROM white_label_carriers c WHERE c.id=m.carrier_id AND c.operational_enabled=TRUE)) FOR SHARE OF l,m",[request.laneIds]);
   if(rows.length!==request.laneIds.length)throw conflict("Etapa indisponível.");
   const selected=request.laneIds.map(id=>rows.find(row=>row.id===id));
   if(selected.some(row=>!row.active||!row.opted_in||

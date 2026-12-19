@@ -4181,13 +4181,12 @@ app.get("/api/admin/overview", requireAuth, requireRole("ADMIN"), async (_req, r
   }
 });
 
-// White Label: exclusivamente cadastro comercial MASTER. Nenhuma rota operacional é
-// liberada nesta fase; empresas não recebem login, frete, cotação ou split ativo.
+// White Label: cadastro e habilitação operacional por empresa; financeiro bloqueado.
 app.get("/api/admin/white-label-carriers",requireAuth,requireRole("ADMIN"),async(req,res)=>{
   try{
     res.setHeader("Cache-Control","private,no-store");
     const rows=await db.listWhiteLabelCarriers();
-    res.json({carriers:rows.map(whiteLabel.whiteLabelCarrierDTO),operationalEnabled:false});
+    res.json({carriers:rows.map(whiteLabel.whiteLabelCarrierDTO),financialEnabled:false});
   }catch(error){
     console.error("white label list error:",error.code||error.name);
     res.status(503).json({error:"Não foi possível carregar as transportadoras White Label."});
@@ -4219,12 +4218,30 @@ app.patch("/api/admin/white-label-carriers/:id",requireAuth,requireRole("ADMIN")
     if(!updated)return res.status(409).json({error:"O cadastro mudou de situação. Atualize a página."});
     await audit(req,"UPDATE_WHITE_LABEL_CARRIER","WHITE_LABEL_CARRIER",updated.id,{code:updated.code});
     res.json({ok:true,carrier:whiteLabel.whiteLabelCarrierDTO(updated),
-      message:"Cadastro White Label atualizado. A operação permanece em homologação."});
+      message:"Cadastro White Label atualizado. A habilitação existente foi preservada."});
   }catch(error){
     if(error.code==="23505")return res.status(409).json({error:"CNPJ ou código já cadastrado."});
     if(error.status===400)return res.status(400).json({error:error.message});
     console.error("white label update error:",error.code||error.name);
     res.status(503).json({error:"Não foi possível atualizar o cadastro White Label."});
+  }
+});
+
+// Separado da edição cadastral: somente MASTER Postal pode liberar operações.
+app.patch("/api/admin/white-label-carriers/:id/operational",requireAuth,requireRole("ADMIN"),async(req,res)=>{
+  try{
+    if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(req.params.id))
+      return res.status(400).json({error:"Identificador inválido."});
+    if(!req.body||Object.keys(req.body).length!==1||typeof req.body.enabled!=="boolean")
+      return res.status(400).json({error:"Informe apenas a habilitação operacional."});
+    const updated=await require("./white_label_activation").setOperational(db.pool,req.params.id,req.body.enabled,req.user.userId);
+    if(!updated)return res.status(404).json({error:"Transportadora não encontrada."});
+    await audit(req,"WL_OPERATIONAL_ACCESS","WHITE_LABEL_CARRIER",updated.id,{enabled:updated.operational_enabled});
+    res.setHeader("Cache-Control","no-store");
+    res.json({ok:true,carrier:whiteLabel.whiteLabelCarrierDTO(updated)});
+  }catch(error){
+    console.error("WL_OPERATIONAL_ACCESS",error.code||error.name);
+    res.status(503).json({error:"Não foi possível alterar a habilitação operacional."});
   }
 });
 
@@ -6131,7 +6148,7 @@ async function start() {
     console.error("GO_LIVE_DIAGNOSTICS_FAIL",error.message);
   }
 
-  if (ASAAS_SELF_TEST_ON_BOOT && asaas.configured() && asaasPixReady) {
+  if (ASAAS_SELF_TEST_ON_BOOT && asaas.configured() && asaasPixReady && env.keyEnvironment==="sandbox" && env.urlEnvironment==="sandbox") {
     try {
       const test=await asaas.selfTestCheckout();
       console.log("ASAAS_SELF_TEST_OK",test.status||"OK");

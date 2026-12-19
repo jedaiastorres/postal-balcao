@@ -70,6 +70,9 @@ test("login aceito abre dashboard e habilita navegação sem erro de JavaScript"
     "/api/wl/collections":{collections:[]},
     "/api/wl/clients":{clients:[]}
   };
+  // Real responses include the current brand; test the operational indicator.
+  responses["/api/wl/login"].brand={...responses["/api/wl/public/MARABAANDRE"].brand,operationalEnabled:true};
+  responses["/api/wl/session"].brand=responses["/api/wl/login"].brand;
   const win={scrollTo(){},addEventListener(){},innerWidth:1300};
   const context={
     document,window:win,location:{pathname:"/wl/MARABAANDRE",href:"https://example.test/wl/MARABAANDRE"},
@@ -98,6 +101,7 @@ test("login aceito abre dashboard e habilita navegação sem erro de JavaScript"
   assert.ok(!panels.find(v=>v.dataset.panel==="overview").classList.contains("hidden"));
   assert.equal(element("#wlPageTitle").textContent,"Dashboard");
   assert.ok(calls.includes("/api/wl/login"));
+  assert.match(element("#wlOperationalStatus").textContent,/Operação liberada/);
   tabs.find(v=>v.dataset.tab==="quotes").trigger("click");
   assert.equal(element("#wlPageTitle").textContent,"Simular Frete");
   tabs.find(v=>v.dataset.tab==="collections").trigger("click");
