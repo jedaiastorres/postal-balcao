@@ -149,6 +149,7 @@ async function createCheckout({
   reserveWalletId,
   partnerCommission,
   providerCost,
+  whiteLabelCode,
   customerData
 }) {
   const pricing = grossUp(amount, billingType);
@@ -167,15 +168,18 @@ async function createCheckout({
     });
   }
 
+  // Navigation only. Payment is confirmed independently via the webhook.
+  const returnPath = whiteLabelCode && /^[A-Z0-9][A-Z0-9_-]{2,29}$/.test(whiteLabelCode)
+    ? "/wl/"+whiteLabelCode : "/";
   const payload = {
     billingTypes: [billingType === "CARTAO" ? "CREDIT_CARD" : billingType],
     chargeTypes: ["DETACHED"],
     minutesToExpire: 60,
     externalReference: orderId,
     callback: {
-      successUrl: `${APP_PUBLIC_URL}/?payment=success&order=${encodeURIComponent(orderId)}`,
-      cancelUrl: `${APP_PUBLIC_URL}/?payment=cancel&order=${encodeURIComponent(orderId)}`,
-      expiredUrl: `${APP_PUBLIC_URL}/?payment=expired&order=${encodeURIComponent(orderId)}`
+      successUrl: `${APP_PUBLIC_URL}${returnPath}?payment=success&order=${encodeURIComponent(orderId)}`,
+      cancelUrl: `${APP_PUBLIC_URL}${returnPath}?payment=cancel&order=${encodeURIComponent(orderId)}`,
+      expiredUrl: `${APP_PUBLIC_URL}${returnPath}?payment=expired&order=${encodeURIComponent(orderId)}`
     },
     items: [
       {

@@ -19,6 +19,7 @@ async function init(pool){
  cart_id TEXT UNIQUE, tracking TEXT, label TEXT, created_at TIMESTAMPTZ DEFAULT now(),
  updated_at TIMESTAMPTZ DEFAULT now(), paid_at TIMESTAMPTZ,
  FOREIGN KEY(carrier_id,point_id) REFERENCES wl_points(carrier_id,id));
+ ALTER TABLE wl_postings ADD COLUMN IF NOT EXISTS declaration_url TEXT;
  CREATE INDEX IF NOT EXISTS wl_postings_scope ON wl_postings(carrier_id,point_id,created_at DESC);
  CREATE INDEX IF NOT EXISTS wl_postings_pending ON wl_postings(status,updated_at);`);
 }
@@ -87,7 +88,13 @@ function create({pool,asaas,ready,quote,provider,parseCart,readLabel}){
    const sender=correctedParty({cep:s.args.origin},body.sender,"remetente");
    const recipient=correctedParty({cep:s.args.destination},body.recipient,"destinatário");
    const invoice=body.invoice?validateKey(String(body.invoice).trim()):null;
-   const items=invoice?[]:[{description:String(body.description||"").trim(),quantity:1,value:s.args.declaredValue}];
+   if(!invoice&&body.items!==undefined&&(!Array.isArray(body.items)||!body.items.length||body.items.length>50))
+     fail("Informe de 1 a 50 itens na declaração.",400);
+   const items=invoice?[]:body.items?body.items.map(item=>{
+     const value=Number(item?.value);
+     if(!(value>0))fail("Informe o valor unitário de cada item.",400);
+     return {description:String(item?.description||"").trim(),quantity:Number(item?.quantity),value};
+   }):[{description:String(body.description||"").trim(),quantity:1,value:s.args.declaredValue}];
    validateDeclaration({package:s.args},items,invoice);
    if(!await validWallet(wl.carrier)||s.wallet!==wl.carrier.asaas_wallet_id)fail("Carteira sem validação da titularidade.");
    if(!await fresh(s))fail("Tarifa alterada. Cote novamente.");
@@ -97,7 +104,7 @@ function create({pool,asaas,ready,quote,provider,parseCart,readLabel}){
    if(!result.rows.length)fail("Solicitação já utilizada ou pausada. Consulte o histórico.");
    offers.delete(s.id);
    try{
-     const pix=await asaas.createCheckout({orderId:s.id,billingType:"PIX",amount:s.rate.precoVenda,
+     const pix=await asaas.createCheckout({orderId:s.id,whiteLabelCode:wl.carrier.code,billingType:"PIX",amount:s.rate.precoVenda,
        itemName:"Frete "+s.id.slice(0,8),partnerWalletId:s.wallet,partnerCommission:s.rate.comissaoParceiro});
      if(!pix.id||!https(pix.url)||pix.grossAmount!==s.total)throw Error();
      await pool.query("UPDATE wl_postings SET status='WAITING',checkout_id=$2,checkout_url=$3,updated_at=now() WHERE id=$1",
@@ -143,8 +150,8 @@ function create({pool,asaas,ready,quote,provider,parseCart,readLabel}){
    if(!cart.cartId||(expected&&String(cart.cartId)!==expected))throw Error();
    const label=https(cart.labelA6Url)||https(cart.labelA4Url);
    const done=cart.ready&&label&&cart.providerPaid!==false;
-   await pool.query(`UPDATE wl_postings SET status=$2,cart_id=$3,tracking=$4,label=$5,updated_at=now()
-     WHERE id=$1 AND status=$6`,[id,done?"ISSUED":"CART",String(cart.cartId),cart.trackingCode||"",done?label:null,from]);
+   await pool.query(`UPDATE wl_postings SET status=$2,cart_id=$3,tracking=$4,label=$5,declaration_url=COALESCE($7,declaration_url),updated_at=now()
+     WHERE id=$1 AND status=$6`,[id,done?"ISSUED":"CART",String(cart.cartId),cart.trackingCode||"",done?label:null,from,https(cart.declarationUrl)||null]);
  }
  let running=false;
  async function worker(){
@@ -154,23 +161,54 @@ function create({pool,asaas,ready,quote,provider,parseCart,readLabel}){
      await pool.query("UPDATE wl_postings SET status='REVIEW' WHERE status IN ('SENDING','CREATING') AND updated_at<now()-interval '10 minutes'");
      const {rows}=await pool.query(`SELECT * FROM wl_postings WHERE status='VERIFY' OR
        (status='CART' AND updated_at<now()-interval '2 minutes' AND paid_at>now()-interval '2 days')
+       OR (status='ISSUED' AND declaration_url IS NULL AND snapshot->>'invoice' IS NULL
+         AND updated_at<now()-interval '5 minutes' AND paid_at>now()-interval '1 hour')
        ORDER BY updated_at LIMIT 10`);
      for(const row of rows){
        await pool.query("UPDATE wl_postings SET updated_at=now() WHERE id=$1",[row.id]);
        try{
          if(row.status==="VERIFY")await reconcile(row);
-         else await saveCart(row.id,await provider("/cart/"+encodeURIComponent(row.cart_id),{method:"GET"}),"CART",row.cart_id);
+         else {
+           const result=await provider("/cart/"+encodeURIComponent(row.cart_id),{method:"GET"});
+           if(row.status==="CART")await saveCart(row.id,result,"CART",row.cart_id);
+           else if(!result.data?.error){
+             const cart=parseCart(result.data?.data||result.data);
+             if(String(cart.cartId)===row.cart_id&&https(cart.declarationUrl))
+               await pool.query("UPDATE wl_postings SET declaration_url=$2 WHERE id=$1 AND status='ISSUED'",[row.id,cart.declarationUrl]);
+           }
+         }
        }catch{console.warn("WL_POSTING_PENDING",row.id);}
      }
    }finally{running=false;}
  }
- async function list(wl){
+ const scope=wl=>[wl.carrier.id,wl.account.role==="WL_MASTER",wl.account.point_id||null];
+ const scoped="carrier_id=$1 AND ($2::boolean OR point_id=$3)";
+ async function list(wl,page=0){
    const {rows}=await pool.query(`SELECT id,status,created_at,snapshot->>'total' AS total,
-     snapshot->'allocation'->>'carrier' AS service,tracking,label,
-     CASE WHEN status='WAITING' AND EXISTS(SELECT 1 FROM white_label_carriers WHERE id=$1 AND posting_pix AND operational_enabled) THEN checkout_url END AS url FROM wl_postings
-     WHERE carrier_id=$1 AND ($2::boolean OR point_id=$3) ORDER BY created_at DESC LIMIT 50`,
-     [wl.carrier.id,wl.account.role==="WL_MASTER",wl.account.point_id||null]);
-   return rows.map(r=>({...r,label:r.label?"/api/wl/postings/"+r.id+"/label":null}));
+     snapshot->'allocation'->>'carrier' AS service,snapshot->'allocation'->>'name' AS product,
+     snapshot->'recipient'->>'name' AS recipient,snapshot->'args'->>'destination' AS destination,tracking,
+     (paid_at IS NOT NULL AND payment_id IS NOT NULL) AS receipt,
+     (status='ISSUED' AND label IS NOT NULL) AS label,
+     (snapshot->>'invoice' IS NOT NULL) AS invoice,
+     (status='ISSUED' AND declaration_url IS NOT NULL AND snapshot->>'invoice' IS NULL) AS declaration,
+     CASE WHEN status='WAITING' AND EXISTS(SELECT 1 FROM white_label_carriers WHERE id=$1 AND posting_pix AND operational_enabled) THEN checkout_url END AS url
+     FROM wl_postings WHERE ${scoped} ORDER BY created_at DESC,id DESC LIMIT 50 OFFSET $4`,
+     [...scope(wl),page*50]);
+   return rows.map(r=>{
+     for(const kind of ["receipt","label","declaration"])r[kind]=r[kind]?"/api/wl/postings/"+r.id+"/"+kind:null;
+     return r;
+   });
+ }
+ async function documentFor(wl,id,kind){
+   if(!uuid.test(id))fail("Postagem inválida.",400);
+   const {rows}=await pool.query(`SELECT id,status,paid_at,payment_id,snapshot,tracking,label,declaration_url
+     FROM wl_postings WHERE ${scoped} AND id=$4`,[...scope(wl),id]);
+   const row=rows[0];
+   if(!row?.paid_at||!row.payment_id)fail("Documento indisponível.",404);
+   if(kind==="receipt")return require("./white_label_receipt").receipt(row,wl.carrier.brand_name);
+   const url=kind==="label"?row.label:kind==="declaration"&&!row.snapshot.invoice?row.declaration_url:null;
+   if(row.status!=="ISSUED"||!url)fail("Documento indisponível.",404);
+   return readLabel(url);
  }
  const reasons={
    FORMAT:"Confira o formato do Wallet ID e o CNPJ.",
@@ -229,20 +267,21 @@ function create({pool,asaas,ready,quote,provider,parseCart,readLabel}){
      res.setHeader("Cache-Control","private,no-store");
      try{res.json(await fn(req));}catch(e){safeError(res,e,"Falha na postagem. Confira o histórico antes de repetir.");}
    };
-   app.get("/api/wl/postings/:id/label",authenticate,password,async(req,res)=>{
-     res.setHeader("Cache-Control","private,no-store");
-     const {carrier,account}=req.wl;
-     try{
-       if(!uuid.test(req.params.id))fail("Postagem inválida.",400);
-       const {rows}=await pool.query(`SELECT label FROM wl_postings WHERE id=$1 AND carrier_id=$2
-          AND ($3::boolean OR point_id=$4) AND status='ISSUED'`,
-          [req.params.id,carrier.id,account.role==="WL_MASTER",account.point_id||null]);
-       if(!rows[0]?.label)fail("Etiqueta indisponível.",404);
-       const bytes=await readLabel(rows[0].label);
-       res.type("application/pdf").send(bytes);
-     }catch(error){safeError(res,error,"Não foi possível consultar a etiqueta. Tente novamente sem refazer a postagem.");}
-   });
-   app.get("/api/wl/postings",authenticate,password,handle(req=>list(req.wl)));
+   for(const kind of ["receipt","label","declaration"]){
+     app.get("/api/wl/postings/:id/"+kind,authenticate,password,async(req,res)=>{
+       res.setHeader("Cache-Control","private,no-store");
+       try{
+         const bytes=await documentFor(req.wl,req.params.id,kind);
+         res.setHeader("Content-Disposition",'inline; filename="'+kind+'-'+req.params.id+'.pdf"');
+         res.type("application/pdf").send(bytes);
+       }catch(error){safeError(res,error,"Não foi possível consultar o documento. Tente novamente sem refazer a postagem.");}
+     });
+   }
+   app.get("/api/wl/postings",authenticate,password,handle(req=>{
+     const page=Number(req.query.page||0);
+     if(!Number.isInteger(page)||page<0||page>1000000)fail("Página inválida.",400);
+     return list(req.wl,page);
+   }));
    app.post("/api/wl/postings",authenticate,password,requireOperational,handle(req=>checkout(req.wl,req.body)));
    app.get("/api/admin/white-label-carriers/:id/wallet-check",requireAuth,requireRole("ADMIN"),handle(async req=>{
      if(!uuid.test(req.params.id))fail("Empresa inválida.",400);
@@ -270,6 +309,6 @@ function create({pool,asaas,ready,quote,provider,parseCart,readLabel}){
      p.snapshot->'allocation' AS allocation FROM wl_postings p JOIN white_label_carriers c ON c.id=p.carrier_id
      ORDER BY p.updated_at DESC LIMIT 100`)).rows));
  }
- return {offer,checkout,event,worker,list,register,rollout,walletStatus};
+ return {offer,checkout,event,worker,list,documentFor,register,rollout,walletStatus};
 }
 module.exports={init,create,verified,packageItem};

@@ -38,14 +38,14 @@ test("carteira por CNPJ, isolamento, PIX, duplicidade, recuperação e pausa",as
      if(url.startsWith("/accounts?"))return {data:[{walletId:wallet,cpfCnpj:cnpj}]};
      const checkoutSession=url.split("=")[1];
      return {data:[{...payment,checkoutSession,id:"pay"+checkoutSession,status:paid?"RECEIVED":"PENDING"}]};
-   }},quote:async()=>changed?[]:[rate],parseCart:r=>r,
+   }},quote:async()=>changed?[]:[rate],parseCart:r=>r,readLabel:async url=>url,
    provider:async(url,o)=>{
-     if(o.method==="GET"){gets++;return {data:{cartId:1,ready:true,trackingCode:"TRACK",labelA6Url:"https://example.invalid/label"}};}
+     if(o.method==="GET"){gets++;return {data:{cartId:1,ready:true,trackingCode:"TRACK",labelA6Url:"https://example.invalid/label",declarationUrl:"https://example.invalid/declaration"}};}
      carts++;
      if(timeout)throw Error();
      const item=JSON.parse(o.body).package[0];
      assert.equal(item.addr_from_cep,args.origin);
-     assert.equal(item.declaration[0].value,80);
+     assert.deepEqual(item.declaration,first.items);
      return {data:{cartId:carts,ready:false}};
    }});
  await system.rollout();
@@ -54,12 +54,16 @@ test("carteira por CNPJ, isolamento, PIX, duplicidade, recuperação e pausa",as
  const wl={carrier:(await active())[0],account:{role:"WL_OPERATOR",point_id:point,id:id()}};
  const ticket=()=>system.offer(wl,args,{total:100,partnerShare:20,source:"INTEGRATED"},rate,point,null,10);
  const body=()=>({id:ticket().id,total:102,sender:party,recipient:party,description:"livro"});
- const first=body();
+ const first={...body(),items:[{description:"Livro",quantity:2,value:30},{description:"Estojo",quantity:1,value:20}]};
+ await assert.rejects(system.checkout(wl,{...first,items:[]}),/itens/);
+ await assert.rejects(system.checkout(wl,{...first,items:first.items.slice(0,1)}),/soma/);
  await assert.rejects(system.checkout({...wl,carrier:{...wl.carrier,id:id()}},first));
  await assert.rejects(system.checkout(wl,{...first,total:101}));
  const responses=await Promise.allSettled([system.checkout(wl,first),system.checkout(wl,first)]);
  assert.equal(responses.filter(r=>r.status==="fulfilled").length,1,JSON.stringify(responses.map(x=>x.reason?.message)));
  assert.equal(charges,1);
+ for(const kind of ["receipt","label","declaration"])
+   await assert.rejects(system.documentFor(wl,first.id,kind),{status:404});
  assert.equal((await system.list({...wl,account:{...wl.account,point_id:id()}})).length,0);
  assert.equal((await system.list({...wl,carrier:{id:id()}})).length,0);
  const status=async()=> (await system.list(wl))[0].status;
@@ -68,8 +72,22 @@ test("carteira por CNPJ, isolamento, PIX, duplicidade, recuperação e pausa",as
  paid=true;
  await system.worker();await system.event("chk1","CHECKOUT_PAID");await system.worker();
  assert.equal(carts,1);assert.equal(await status(),"CART");
+ const pdf=await system.documentFor(wl,first.id,"receipt");
+ assert.equal(pdf.subarray(0,5).toString(),"%PDF-");
+ await assert.rejects(system.documentFor(wl,first.id,"label"),{status:404});
  await pool.query("UPDATE wl_postings SET updated_at=now()-interval '3 minutes'");
  await system.worker();assert.equal(gets,1);assert.equal(await status(),"ISSUED");
+ const listed=(await system.list(wl))[0];
+ for(const kind of ["receipt","label","declaration"]){
+   assert.equal(listed[kind],"/api/wl/postings/"+first.id+"/"+kind);
+   await assert.rejects(system.documentFor({...wl,carrier:{id:id()}},first.id,kind),{status:404});
+   await assert.rejects(system.documentFor({...wl,account:{...wl.account,point_id:id()}},first.id,kind),{status:404});
+   if(kind!=="receipt")assert.equal(await system.documentFor(wl,first.id,kind),"https://example.invalid/"+kind);
+ }
+ assert.equal((await system.list(wl,1)).length,0);
+ await pool.query("UPDATE wl_postings SET snapshot=jsonb_set(snapshot,'{invoice}',to_jsonb('NF'::text)) WHERE id=$1",[first.id]);
+ await assert.rejects(system.documentFor(wl,first.id,"declaration"),{status:404});
+ assert.equal((await system.list(wl))[0].declaration,null);
  timeout=true;
  await system.checkout(wl,body());await system.event("chk2","CHECKOUT_PAID");await system.worker();await system.worker();
  assert.equal(await status(),"REVIEW");assert.equal(carts,2);
@@ -90,5 +108,24 @@ test("diagnóstico de carteira distingue falta de vínculo, divergência e acess
      return {data};
    }};
    assert.equal(await postings.create({pool,asaas}).walletStatus(c),expected);
+ }
+});
+test("retorno do checkout abre o portal correto sem alterar o retorno do Balcão",async()=>{
+ const vm=require("node:vm");
+ const {readFileSync}=require("node:fs");
+ const context={module:{exports:{}},process:{env:{APP_PUBLIC_URL:"https://example.invalid",ASAAS_API_KEY:"mock"}},require,AbortSignal,
+   fetch:async(url,opts)=>{
+     context.body=JSON.parse(opts.body);
+     return {ok:true,headers:{get:()=>"application/json"},json:async()=>({id:"fake"})};
+   }};
+ vm.runInNewContext(readFileSync(require.resolve("../asaas"),"utf8"),context);
+ for(const [code,path] of [["EXPRESS","/wl/EXPRESS"],[undefined,"/"],["//external","/"]]){
+   await context.module.exports.createCheckout({orderId:"abc",billingType:"PIX",amount:10,whiteLabelCode:code});
+   for(const callback of Object.values(context.body.callback)){
+     const u=new URL(callback);
+     assert.equal(u.origin,"https://example.invalid");
+     assert.equal(u.pathname,path);
+     assert.equal(u.searchParams.get("order"),"abc");
+   }
  }
 });
