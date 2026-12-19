@@ -147,10 +147,10 @@ function providerErrorSummary(input) {
 function pendingLabelMessage(shipment) {
   const paid=shipment?.providerPaid;
   const status=String(shipment?.providerStatus||"");
-  if(paid===true) return "Pagamento à ConectEnvios confirmado. Aguardando etiqueta e rastreio.";
+  if(paid===true) return "Pagamento da postagem confirmado. Aguardando etiqueta e rastreio.";
   if(paid===false || /aguardando pagamento|awaiting payment|unpaid/i.test(status))
-    return "Cliente já pagou. A Postal deve conferir o pagamento da postagem existente na ConectEnvios. Não cobre o cliente novamente.";
-  return "Cliente já pagou. A ConectEnvios não confirmou o pagamento da postagem. Confira o envio existente no painel antes de qualquer débito.";
+    return "Cliente já pagou. A Postal deve conferir o pagamento da postagem existente no painel de envios. Não cobre o cliente novamente.";
+  return "Cliente já pagou. A plataforma de envios não confirmou o pagamento da postagem. Confira o envio existente no painel antes de qualquer débito.";
 }
 
 module.exports={pendingLabelMessage,canAttachInvoice,validateDeclaration,validDocument,canEditOrder,canRetryShipment,correctedParty,providerErrorSummary};

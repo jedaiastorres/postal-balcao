@@ -59,7 +59,10 @@ test("rota de correção exige escopo, bloqueia etiqueta existente e não altera
   const sql=db.slice(db.indexOf("async function updateOrderShippingParties"),db.indexOf("async function getOrder(id, scope"));
   assert.match(sql,/store_id=\$2::uuid/);
   assert.match(sql,/conect_cart_id IS NULL AND conect_package_id IS NULL/);
-  assert.doesNotMatch(sql,/sale_price=|payment_status=|postal_revenue_total=|partner_commission=/);
+  const assignments=sql.match(/UPDATE\s+freight_orders\s+SET([\s\S]+?)\bWHERE\b/i);
+  assert.ok(assignments);
+  assert.doesNotMatch(assignments[1],/\b(sale_price|payment_status|provider_payment_status|postal_revenue_total|partner_commission)\s*=/i);
+  assert.match(sql,/WHERE[\s\S]*payment_status='PAID'[\s\S]*provider_payment_status='REJECTED_INPUT'/);
   assert.match(html,/id="editOrderModal"/);
   assert.match(client,/editOrderForm/);
 });
