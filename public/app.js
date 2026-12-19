@@ -2608,6 +2608,7 @@ function renderWhiteLabels(){
       <small>${carrier.postingPix?"Emissão após recebimento do PIX":"Postagem integrada com PIX desativada"}</small>
       <div class="white-label-actions">
         <button class="primary" type="button" data-operational-white-label="${escapeHtml(carrier.id)}">${carrier.operationalEnabled?"Pausar novas operações":"Liberar operação sem financeiro"}</button>
+        <button class="ghost" type="button" data-wallet-check="${escapeHtml(carrier.id)}">Conferir carteira sem ativar</button>
         <button class="ghost" type="button" data-posting-pix="${escapeHtml(carrier.id)}" ${carrier.operationalEnabled?"":"disabled"}>${carrier.postingPix?"Pausar PIX e emissão":"Validar carteira e liberar PIX"}</button>
         <button class="ghost" type="button" data-edit-white-label="${escapeHtml(carrier.id)}">Editar cadastro</button>
         <button class="primary" type="button" data-provision-white-label="${escapeHtml(carrier.id)}">Gerar / redefinir acesso</button>
@@ -2615,6 +2616,13 @@ function renderWhiteLabels(){
       </div>
     </div>`;
   }).join(""):'<div class="empty-state">Nenhuma transportadora cadastrada. Preencha o formulário ao lado para registrar sua primeira empresa White Label.</div>';
+  host.querySelectorAll("[data-wallet-check]").forEach(btn=>btn.onclick=async()=>{
+    btn.disabled=true;
+    try{
+      const check=await api("/api/admin/white-label-carriers/"+btn.dataset.walletCheck+"/wallet-check");
+      window.alert(check.message);
+    }catch(e){toast(e.message,"error");}finally{btn.disabled=false;}
+  });
   host.querySelectorAll("[data-posting-pix]").forEach(btn=>btn.onclick=async()=>{
     const c=carriers.find(x=>x.id===btn.dataset.postingPix);
     const enabled=!c.postingPix;

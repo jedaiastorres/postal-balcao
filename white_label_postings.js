@@ -172,17 +172,33 @@ function create({pool,asaas,ready,quote,provider,parseCart,readLabel}){
      [wl.carrier.id,wl.account.role==="WL_MASTER",wl.account.point_id||null]);
    return rows.map(r=>({...r,label:r.label?"/api/wl/postings/"+r.id+"/label":null}));
  }
- async function validWallet(c){
+ const reasons={
+   FORMAT:"Confira o formato do Wallet ID e o CNPJ.",
+   ACCESS:"O Asaas recusou a consulta. Confira a permissão SUB_ACCOUNT:READ.",
+   UNAVAILABLE:"A consulta ao Asaas não foi concluída.",
+   UNLINKED:"Carteira não localizada entre as subcontas da Postal. Confira o vínculo da conta e o Wallet ID.",
+   MISMATCH:"O Asaas não confirmou a correspondência entre o Wallet ID e o CNPJ.",
+   INACTIVE:"A subconta não consta como ativa.",
+   DUPLICATE:"Esta carteira está cadastrada em mais de uma transportadora.",
+   VERIFIED:"Titularidade confirmada pelo Asaas."
+ };
+ async function walletStatus(c){
    const doc=String(c.cnpj||"").replace(/\D/g,"");
-   if(!uuid.test(c.asaas_wallet_id)||doc.length!==14)return false;
+   if(!uuid.test(c.asaas_wallet_id)||doc.length!==14)return "FORMAT";
+   const duplicates=await pool.query("SELECT 1 FROM white_label_carriers WHERE id<>$1 AND lower(asaas_wallet_id)=lower($2) LIMIT 1",[c.id,c.asaas_wallet_id]);
+   if(duplicates.rows.length)return "DUPLICATE";
    try{
-     const accounts=await asaas.asaasFetch("/accounts?walletId="+c.asaas_wallet_id+"&cpfCnpj="+doc,{method:"GET"});
-     const a=accounts.data?.[0];
-     return !accounts.hasMore&&accounts.data?.length===1&&a.walletId===c.asaas_wallet_id&&
-       String(a.cpfCnpj||"").replace(/\D/g,"")===doc&&!a.deleted&&!a.disabled&&!a.blocked&&
-       (!a.status||["ACTIVE","APPROVED"].includes(a.status));
-   }catch{return false;}
+     const accounts=await asaas.asaasFetch("/accounts?walletId="+c.asaas_wallet_id,{method:"GET"});
+     if(!Array.isArray(accounts.data))return "UNAVAILABLE";
+     if(!accounts.data.length)return "UNLINKED";
+     const a=accounts.data[0];
+     if(accounts.hasMore||accounts.data.length!==1||a.walletId!==c.asaas_wallet_id||
+       String(a.cpfCnpj||"").replace(/\D/g,"")!==doc)return "MISMATCH";
+     if(a.deleted||a.disabled||a.blocked||(a.status&&!["ACTIVE","APPROVED"].includes(a.status)))return "INACTIVE";
+     return "VERIFIED";
+   }catch(e){return [401,403].includes(e.status)?"ACCESS":"UNAVAILABLE";}
  }
+ async function validWallet(c){return await walletStatus(c)==="VERIFIED";}
  async function enable(c,actor,initial=false){
    if(!ready()||!await validWallet(c))return false;
    const result=await pool.query(`UPDATE white_label_carriers SET posting_pix=true,posting_actor=$2,posting_changed=now()
@@ -199,6 +215,10 @@ function create({pool,asaas,ready,quote,provider,parseCart,readLabel}){
    const {rows}=await pool.query(`WITH first_run AS (INSERT INTO wl_posting_rollout(version) VALUES(1)
      ON CONFLICT DO NOTHING RETURNING version)
      SELECT c.* FROM white_label_carriers c,first_run WHERE c.operational_enabled AND c.status='DRAFT'`);
+   if(ready()&&!rows.length){
+     const pending=await pool.query("SELECT * FROM white_label_carriers WHERE operational_enabled AND NOT posting_pix AND status='DRAFT' LIMIT 20");
+     for(const c of pending.rows)console.log("WL_WALLET_CHECK",await walletStatus(c));
+   }
    let enabled=0;
    for(const c of rows)if(await enable(c,"POSTAL_INITIAL_VERIFIED",true))enabled++;
    const stats=await pool.query("SELECT count(*) AS total,count(*) FILTER(WHERE operational_enabled) AS operational,count(*) FILTER(WHERE operational_enabled AND coalesce(asaas_wallet_id,'')<>'') AS with_wallet,count(*) FILTER(WHERE posting_pix) AS active FROM white_label_carriers");
@@ -224,6 +244,14 @@ function create({pool,asaas,ready,quote,provider,parseCart,readLabel}){
    });
    app.get("/api/wl/postings",authenticate,password,handle(req=>list(req.wl)));
    app.post("/api/wl/postings",authenticate,password,requireOperational,handle(req=>checkout(req.wl,req.body)));
+   app.get("/api/admin/white-label-carriers/:id/wallet-check",requireAuth,requireRole("ADMIN"),handle(async req=>{
+     if(!uuid.test(req.params.id))fail("Empresa inválida.",400);
+     const c=(await pool.query("SELECT * FROM white_label_carriers WHERE id=$1",[req.params.id])).rows[0];
+     if(!c)fail("Empresa não encontrada.",404);
+     if(!ready())fail("Integrações de produção indisponíveis.");
+     const status=await walletStatus(c);
+     return {status,message:reasons[status]};
+   }));
    app.patch("/api/admin/white-label-carriers/:id/posting-pix",requireAuth,requireRole("ADMIN"),handle(async req=>{
      const {enabled,wallet,percent}=req.body;
      if(typeof enabled!=="boolean"||!uuid.test(req.params.id))fail("Parâmetros inválidos.",400);
@@ -242,6 +270,6 @@ function create({pool,asaas,ready,quote,provider,parseCart,readLabel}){
      p.snapshot->'allocation' AS allocation FROM wl_postings p JOIN white_label_carriers c ON c.id=p.carrier_id
      ORDER BY p.updated_at DESC LIMIT 100`)).rows));
  }
- return {offer,checkout,event,worker,list,register,rollout};
+ return {offer,checkout,event,worker,list,register,rollout,walletStatus};
 }
 module.exports={init,create,verified,packageItem};
