@@ -1008,6 +1008,33 @@ function shipmentFromProviderCart(cart, expectedVolumeCount = 1) {
   return shipment;
 }
 
+async function readShippingPdf(raw){
+  const url=new URL(raw);
+  if(url.protocol!=="https:"||!url.href.startsWith(API_URL+"/package/"))throw Error("Documento fora da integração.");
+  const response=await fetch(url,{headers:providerHeaders(),redirect:"error",signal:AbortSignal.timeout(30000)});
+  if(!response.ok)throw Error("Documento ainda indisponível.");
+  const bytes=Buffer.from(await response.arrayBuffer());
+  if(bytes.subarray(0,5).toString()!=="%PDF-")throw Error("Aguardando PDF.");
+  return bytes;
+}
+
+async function materializeCart(cart,expected=1){
+  const shipment=shipmentFromProviderCart(cart,expected);
+  if(shipment.ready||shipment.providerPaid===false||!shipment.cartId)return shipment;
+  const urls=new Set(shipment.volumes.filter(v=>!v.trackingCode).map(v=>v.labelA4Url||v.labelA6Url).filter(Boolean));
+  let found=false;
+  for(const url of urls){
+    try{await readShippingPdf(url);found=true;}catch{}
+  }
+  if(!found)return shipment;
+  const result=await providerFetch("/cart/"+encodeURIComponent(shipment.cartId),{method:"GET",timeout:30000});
+  const fresh=result.data?.data||result.data;
+  if(String(fresh?.id)!==String(shipment.cartId))throw Error("Carrinho divergente.");
+  const next=shipmentFromProviderCart(fresh,expected);
+  if(next.providerPaid==null)next.providerPaid=shipment.providerPaid;
+  return next;
+}
+
 async function refreshShipmentFromProvider(order) {
   if (!order?.conect_cart_id) return null;
   const result = await providerFetch("/cart/" + encodeURIComponent(order.conect_cart_id), {
@@ -1020,62 +1047,11 @@ async function refreshShipmentFromProvider(order) {
   await sync.enrichCart(cart,order.conect_cart_id,providerFetch);
   let shipment = shipmentFromProviderCart(cart, expected);
 
-  // A ConectEnvios libera uma URL assinada de impressão antes de preencher o rastreio.
-  // Ao abrir essa URL para um envio já pago, a plataforma materializa a etiqueta e
-  // grava o código de rastreio. Se ainda não estiver pago, a chamada não retorna PDF
-  // e o pedido permanece pendente, sem criar outro carrinho.
-  if (!shipment.ready) {
-    const printUrls = [...new Set(
-      (shipment.volumes || [])
-        .map(volume => String(volume.labelA4Url || ""))
-        .filter(Boolean)
-    )];
-
-    if (printUrls.length) {
-      let materialized = 0;
-      for (const printUrl of printUrls) {
-        try {
-          const safePrintUrl=new URL(printUrl);
-          if(safePrintUrl.protocol!=="https:"||!safePrintUrl.href.startsWith(API_URL+"/package/"))continue;
-          const printResponse = await fetch(safePrintUrl, {
-            method:"GET",
-            headers:providerHeaders(),
-            redirect:"error",
-            signal:AbortSignal.timeout(30000)
-          });
-          const printType = String(printResponse.headers.get("content-type") || "").toLowerCase();
-          if (printResponse.ok && printType.includes("application/pdf")) {
-            materialized++;
-          }
-          try { await printResponse.arrayBuffer(); } catch {}
-        } catch (error) {
-          console.warn("CONECTENVIOS_LABEL_MATERIALIZE_VOLUME_PENDING", order.id, String(error?.message || error));
-        }
-      }
-
-      if (materialized > 0) {
-        try {
-          const refreshed = await providerFetch("/cart/" + encodeURIComponent(order.conect_cart_id), {
-            method:"GET",
-            timeout:30000
-          });
-          const refreshedPayload = refreshed.data || {};
-          cart = refreshedPayload.data || refreshedPayload;
-          shipment = shipmentFromProviderCart(cart, expected);
-          console.log(
-            "CONECTENVIOS_LABELS_MATERIALIZED",
-            order.id,
-            "pdfs="+materialized,
-            "volumes="+(shipment.volumes || []).length,
-            "ready="+shipment.ready
-          );
-        } catch (error) {
-          console.warn("CONECTENVIOS_LABEL_REFRESH_PENDING", order.id, String(error?.message || error));
-        }
-      }
-    }
+  if(!shipment.ready && shipment.providerPaid!==false){
+    const refreshed=await materializeCart(cart,expected);
+    if(refreshed)shipment=refreshed;
   }
-
+  if(shipment.providerPaid==null && order.provider_payment_status==="PAID_AWAITING_LABEL")shipment.providerPaid=true;
   const awaitingFunds =
     (shipment.providerPaid==null && String(order.provider_payment_status || "").toUpperCase() === "AWAITING_FUNDS") ||
     shipment.providerPaid === false ||
@@ -1098,11 +1074,11 @@ async function refreshShipmentFromProvider(order) {
   } else {
     await db.saveProviderPendingShipment(order.id, shipment);
     await db.updateProviderPayment(order.id,{
-      status:awaitingFunds ? "AWAITING_FUNDS" : "AWAITING_PROVIDER_CONFIRMATION",
+      status:shipment.providerPaid===true?"PAID_AWAITING_LABEL":awaitingFunds ? "AWAITING_FUNDS" : "AWAITING_PROVIDER_CONFIRMATION",
       ref:shipment.cartId || shipment.packageId || null,
       error:shipmentCorrections.pendingLabelMessage(shipment)
     });
-    if (awaitingFunds) {
+    if (awaitingFunds && order.provider_payment_status!=="AWAITING_FUNDS") {
       await db.addOrderEvent(order.id, "PROVIDER_AWAITING_FUNDS", "Aguardando liberação financeira",
         "O pagamento do cliente está confirmado; a etiqueta aguarda liberação da transportadora.");
     }
@@ -1476,7 +1452,7 @@ async function createShipmentFromOrderUnlocked(order) {
     await db.saveProviderPendingShipment(order.id,shipment);
     const awaitingFunds = shipment.providerPaid === false || (shipment.providerPaid==null && /aguardando pagamento|awaiting payment|unpaid/i.test(shipment.providerStatus || ""));
     await db.updateProviderPayment(order.id,{
-      status:awaitingFunds ? "AWAITING_FUNDS" : "AWAITING_PROVIDER_CONFIRMATION",
+      status:shipment.providerPaid===true?"PAID_AWAITING_LABEL":awaitingFunds ? "AWAITING_FUNDS" : "AWAITING_PROVIDER_CONFIRMATION",
       ref:shipment.cartId || shipment.packageId || null,
       error:shipmentCorrections.pendingLabelMessage(shipment)
     });
@@ -1556,6 +1532,7 @@ function publicOrder(order) {
     recipient: order.recipient || {},
     items: order.items || [],
     invoiceNumber: order.invoice_number || "",
+    declarationAvailable:sync.declarationUrls(order).length>0,
     packageData: safePackageData,
     trackingCode: order.tracking_code || "",
     labelA4Url: order.label_a4_url || "",
@@ -1576,9 +1553,9 @@ function publicOrder(order) {
     providerPaymentRef: order.provider_payment_ref || "",
     providerPaymentAttempts: Number(order.provider_payment_attempts || 0),
     providerPaymentLastError: order.status==="PROVIDER_PAYMENT_PENDING" && order.payment_status==="PAID" && order.conect_cart_id &&
-      ["AWAITING_FUNDS","AWAITING_PROVIDER_CONFIRMATION"].includes(order.provider_payment_status)
+      ["AWAITING_FUNDS","AWAITING_PROVIDER_CONFIRMATION","PAID_AWAITING_LABEL"].includes(order.provider_payment_status)
       ? shipmentCorrections.pendingLabelMessage({providerPaid:order.provider_payment_status==="AWAITING_FUNDS"?false:
-          order.provider_payment_last_error===shipmentCorrections.pendingLabelMessage({providerPaid:true})?true:null})
+          order.provider_payment_status==="PAID_AWAITING_LABEL"?true:null})
       : shipmentCorrections.providerErrorSummary(order.provider_payment_last_error),
     canEditShippingDetails: shipmentCorrections.canEditOrder(order),
     canAttachInvoice: shipmentCorrections.canAttachInvoice(order),
@@ -1794,7 +1771,7 @@ async function simulatedLabelPdf(order) {
   return Buffer.from(await pdf.save());
 }
 
-async function mergedLabelPdf(orders) {
+async function mergedLabelPdf(orders,declarations=false) {
   const target=await PDFDocument.create();
   for(const order of orders){
     if(order.package_data?.carrierMode==="POSTAL_OWN") {
@@ -1815,23 +1792,14 @@ async function mergedLabelPdf(orders) {
     }
 
     const shipmentVolumes=Array.isArray(order.shipment_volumes)?order.shipment_volumes:[];
-    const urls=shipmentVolumes.length
+    const urls=declarations?sync.declarationUrls(order):shipmentVolumes.length
       ? shipmentVolumes.map(v=>v.labelA6Url||v.labelA4Url).filter(Boolean)
       : [order.label_a6_url||order.label_a4_url].filter(Boolean);
 
     if(!urls.length) throw new Error("Etiqueta indisponível para o pedido "+order.id);
 
     for(const raw of urls){
-      const rawUrl=String(raw||"");
-      const allowedPrefix=`${API_URL}/package/`;
-      if(!rawUrl.startsWith(allowedPrefix)) throw new Error("Etiqueta inválida para o pedido "+order.id);
-      const response=await fetch(rawUrl,{
-        method:"GET",
-        headers:providerHeaders(),
-        signal:AbortSignal.timeout(30000)
-      });
-      if(!response.ok) throw new Error("Não foi possível carregar uma das etiquetas.");
-      const bytes=Buffer.from(await response.arrayBuffer());
+      const bytes=await readShippingPdf(raw);
       const source=await PDFDocument.load(bytes);
       const pages=await target.copyPages(source,source.getPageIndices());
       pages.forEach(page=>target.addPage(page));
@@ -1869,28 +1837,25 @@ async function processAsaasWebhookEvent(eventRow) {
       return;
     }
 
+    if(order.payment_status==="PAID")return db.markWebhookProcessed(eventRow.id,null);
     if (eventType === "CHECKOUT_PAID") {
       const ownRegional=order.package_data?.carrierMode==="POSTAL_OWN";
-      const paidOrder = await db.markPaid(order.id, (ENABLE_SHIPMENT_CREATION||ownRegional) ? "PAYMENT_CONFIRMED" : "PAID_WAITING_SHIPMENT");
-      if (order.payment_method !== "DINHEIRO") {
-        await db.consumeOrderInventory(order.id, inventoryOwnerFromOrder(order));
-      }
+      const paidOrder=await db.claimCheckout(order,(ENABLE_SHIPMENT_CREATION||ownRegional)?"PAYMENT_CONFIRMED":"PAID_WAITING_SHIPMENT",inventoryOwnerFromOrder(order));
+      if(!paidOrder)return db.markWebhookProcessed(eventRow.id,null);
       await db.addOrderEvent(order.id, "PAYMENT_CONFIRMED", "Pagamento confirmado", "Confirmação recebida pelo gateway de pagamento.");
       if (ENABLE_SHIPMENT_CREATION||ownRegional) {
         try {
           await createShipmentFromOrder(paidOrder);
         } catch (shipmentError) {
           console.error("shipment after payment error:",{orderId:order.id,httpStatus:Number(shipmentError.status)||null,reason:shipmentCorrections.providerErrorSummary(providerFailureText(shipmentError))});
-          await db.updateStatus(order.id, "SHIPMENT_ERROR", "PAID");
+          await db.pool.query("UPDATE freight_orders SET status='SHIPMENT_ERROR' WHERE id=$1 AND status='PAYMENT_CONFIRMED' AND conect_cart_id IS NULL",[order.id]);
         }
       }
     } else if (eventType === "CHECKOUT_CANCELED") {
-      if (order.payment_method !== "DINHEIRO") await db.releaseOrderInventory(order.id, inventoryOwnerFromOrder(order));
-      await db.updateStatus(order.id, "PAYMENT_CANCELED", "CANCELED");
+      if(!await db.claimCheckout(order,"PAYMENT_CANCELED",inventoryOwnerFromOrder(order)))return db.markWebhookProcessed(eventRow.id,null);
       await db.addOrderEvent(order.id, "PAYMENT_CANCELED", "Pagamento cancelado", "O checkout foi cancelado.");
     } else if (eventType === "CHECKOUT_EXPIRED") {
-      if (order.payment_method !== "DINHEIRO") await db.releaseOrderInventory(order.id, inventoryOwnerFromOrder(order));
-      await db.updateStatus(order.id, "PAYMENT_EXPIRED", "EXPIRED");
+      if(!await db.claimCheckout(order,"PAYMENT_EXPIRED",inventoryOwnerFromOrder(order)))return db.markWebhookProcessed(eventRow.id,null);
       await db.addOrderEvent(order.id, "PAYMENT_EXPIRED", "Pagamento expirado", "O checkout expirou sem confirmação.");
     }
 
@@ -1901,8 +1866,36 @@ async function processAsaasWebhookEvent(eventRow) {
   }
 }
 
+async function refreshMissingDeclarations(){
+  const {rows}=await db.pool.query(`SELECT * FROM freight_orders WHERE payment_status='PAID'
+    AND status='LABEL_AVAILABLE' AND NOT is_simulation AND conect_cart_id IS NOT NULL
+    AND NULLIF(invoice_number,'') IS NULL AND shipped_at>now()-interval '7 days'
+    AND (NULLIF(declaration_url,'') IS NULL OR (package_count>1 AND EXISTS(
+      SELECT 1 FROM jsonb_array_elements(shipment_volumes) v WHERE NULLIF(v->>'declarationUrl','') IS NULL)))
+    AND updated_at<now()-interval '5 minutes' ORDER BY updated_at LIMIT 5`);
+  for(const order of rows){
+    try{
+      await db.pool.query("UPDATE freight_orders SET updated_at=now() WHERE id=$1",[order.id]);
+      const r=await providerFetch("/cart/"+encodeURIComponent(order.conect_cart_id),{method:"GET"});
+      const cart=shipmentFromProviderCart(r.data?.data||r.data,order.package_count);
+      if(String(cart.cartId)!==order.conect_cart_id||cart.providerPaid===false)continue;
+      const vols=(order.shipment_volumes||[]).map(v=>{
+        const match=cart.volumes.find(c=>c.packageId&&String(c.packageId)===String(v.packageId));
+        return {...v,declarationUrl:match?.declarationUrl||v.declarationUrl};
+      });
+      if(!sync.declarationUrls({...order,shipment_volumes:vols,declaration_url:cart.declarationUrl}).length)continue;
+      await db.pool.query(`UPDATE freight_orders SET declaration_url=$2,shipment_volumes=$3::jsonb
+        WHERE id=$1 AND status='LABEL_AVAILABLE' AND conect_cart_id=$4 AND NULLIF(invoice_number,'') IS NULL`,
+        [order.id,cart.declarationUrl||vols[0]?.declarationUrl,JSON.stringify(vols),order.conect_cart_id]);
+    }catch{console.warn("DECLARATION_PENDING",order.id);}
+  }
+}
+
+let checkingShipments=false;
 async function processPendingProviderPayments() {
   if (!process.env.DATABASE_URL || !ENABLE_SHIPMENT_CREATION || !TOKEN) return;
+  if(checkingShipments)return;
+  checkingShipments=true;
   try {
     const candidates = await db.listProviderPaymentRetryCandidates(20);
     for (const order of candidates) {
@@ -1921,6 +1914,7 @@ async function processPendingProviderPayments() {
       }
     }
 
+    await refreshMissingDeclarations();
     const confirmations = await db.listProviderConfirmationCandidates(20);
     for (const order of confirmations) {
       try {
@@ -1928,7 +1922,7 @@ async function processPendingProviderPayments() {
         await refreshShipmentFromProvider(order);
       } catch (error) {
         await db.updateProviderPayment(order.id,{
-          status:"AWAITING_PROVIDER_CONFIRMATION",
+          status:order.provider_payment_status,
           ref:order.conect_cart_id || null,
           error:providerFailureText(error).slice(0,1000)
         });
@@ -1936,7 +1930,28 @@ async function processPendingProviderPayments() {
     }
   } catch (error) {
     console.error("provider payment worker error:", error.message);
-  }
+  }finally{checkingShipments=false;}
+}
+
+let checkingCheckouts=false;
+async function verifyPendingCheckouts(){
+  if(checkingCheckouts||!db.pool||!paymentOperational()||asaas.isSandbox())return;
+  checkingCheckouts=true;
+  try{
+    const {rows}=await db.pool.query(`SELECT id,payment_checkout_id,payment_amount,payment_method FROM freight_orders
+      WHERE payment_status='PENDING' AND status IN ('PAYMENT_PENDING','CASH_REMITTANCE_PAYMENT_PENDING')
+      AND payment_checkout_id IS NOT NULL AND NOT is_simulation AND created_at>now()-interval '2 days'
+      AND updated_at<now()-interval '45 seconds' ORDER BY updated_at LIMIT 12`);
+    for(const o of rows){
+      try{
+        await db.pool.query("UPDATE freight_orders SET updated_at=now() WHERE id=$1 AND payment_status='PENDING'",[o.id]);
+        const data=await asaas.asaasFetch("/payments?checkoutSession="+encodeURIComponent(o.payment_checkout_id),{method:"GET"});
+        if(!sync.confirmedCheckout(o,data))continue;
+        await db.insertWebhookEvent({id:"sync_"+data.data[0].id,provider:"ASAAS",eventType:"CHECKOUT_PAID",
+          checkoutId:o.payment_checkout_id,payload:{source:"ASAAS_API",checkout:{id:o.payment_checkout_id}}});
+      }catch(e){console.warn("CHECKOUT_VERIFY_PENDING",o.id,Number(e.status)||0);}
+    }
+  }finally{checkingCheckouts=false;}
 }
 
 async function processPendingAsaasEvents() {
@@ -4265,14 +4280,10 @@ interlineApi.install({
 // Portal independente com cookies, contas e isolamento próprios de White Label.
 const wlPostings=require("./white_label_postings").create({
   pool:db.pool,asaas,provider:providerFetch,parseCart:shipmentFromProviderCart,
-  readLabel:async raw=>{
-    const url=new URL(raw);
-    if(url.protocol!=="https:"||!url.href.startsWith(API_URL+"/package/"))throw Error();
-    const response=await fetch(url,{headers:providerHeaders(),redirect:"error",signal:AbortSignal.timeout(30000)});
-    if(!response.ok)throw Error();
-    const bytes=Buffer.from(await response.arrayBuffer());
-    if(bytes.subarray(0,5).toString()!=="%PDF-")throw Error();
-    return bytes;
+  readLabel:readShippingPdf,
+  refreshCart:async(raw,id)=>{
+    await sync.enrichCart(raw,id,providerFetch);
+    return materializeCart(raw);
   },
   ready:()=>Boolean(ENABLE_SHIPMENT_CREATION && TOKEN && paymentOperational()),
   quote:async(a,percent)=>{
@@ -5566,6 +5577,17 @@ app.post("/api/envios", requireAuth, (_req, res) => {
 });
 
 
+app.get("/api/orders/:id/declarations",requireAuth,requireRole("ADMIN","STORE_OWNER","STORE_CLERK"),async(req,res)=>{
+  try{
+    const order=await db.getOrder(req.params.id,scopeForUser(req.user));
+    if(!order||!sync.declarationUrls(order).length)return res.status(404).json({error:"Declaração indisponível para este envio."});
+    const pdf=await mergedLabelPdf([order],true);
+    res.setHeader("Cache-Control","private,no-store");
+    res.setHeader("Content-Disposition",'inline; filename="declaracao-'+order.id.slice(0,8)+'.pdf"');
+    res.type("application/pdf").send(pdf);
+  }catch{res.status(503).json({error:"A transportadora ainda não liberou a declaração. Tente atualizar sem repetir o pagamento."});}
+});
+
 app.get("/api/orders/:id/labels", requireAuth, requireRole("ADMIN","STORE_OWNER","STORE_CLERK"), async (req,res)=>{
   try{
     const order=await db.getOrder(req.params.id,scopeForUser(req.user));
@@ -6213,13 +6235,14 @@ async function start() {
     processPendingAsaasEvents().catch(error => console.error("webhook worker error:", error.message));
   }, 10000).unref();
 
+  setInterval(()=>verifyPendingCheckouts().catch(()=>console.warn("CHECKOUT_SYNC_PENDING")),60000).unref();
   setImmediate(() => {
     processPendingProviderPayments().catch(error => console.error("provider payment startup recovery error:", error.message));
   });
 
   setInterval(() => {
     processPendingProviderPayments().catch(error => console.error("provider payment worker error:", error.message));
-  }, 5 * 60 * 1000).unref();
+  }, 90 * 1000).unref();
 
   setInterval(() => {
     processEcommerceSyncQueue().catch(error => console.error("ecommerce worker error:", error.message));

@@ -403,6 +403,20 @@ async function initDb() {
 
   // Migração idempotente, preservando pedidos históricos.
   await pool.query(pricingLockSql);
+  // Conciliação única da compra já paga no painel. Exige correspondência de todas as referências.
+  const reconciled=await pool.query(`WITH receipt AS (
+    INSERT INTO order_events(id,order_id,event_type,title,detail)
+      SELECT 'f51057bc-c81e-46f4-9974-cd70b8926f46',id,'PROVIDER_RECEIPT_VERIFIED',
+      'Pagamento da postagem confirmado','Compra conferida no painel da transportadora. Aguardando emissão da etiqueta.'
+      FROM freight_orders WHERE id='99beaaaf-f4de-4226-9668-0988d6dcf14a'
+      AND conect_cart_id='197160' AND conect_package_id='278558' AND payment_status='PAID'
+      AND NOT is_simulation AND status='PROVIDER_PAYMENT_PENDING'
+      AND provider_payment_status='AWAITING_PROVIDER_CONFIRMATION'
+      ON CONFLICT(id) DO NOTHING RETURNING order_id
+    ) UPDATE freight_orders SET provider_payment_status='PAID_AWAITING_LABEL',
+      provider_payment_last_error='Pagamento da postagem confirmado. Aguardando etiqueta e rastreio.'
+      FROM receipt WHERE id=receipt.order_id AND provider_payment_status='AWAITING_PROVIDER_CONFIRMATION'`);
+  if(reconciled.rowCount)console.info("PROVIDER_RECEIPT_VERIFIED",reconciled.rowCount);
 
   // Modelos de itens controlados pelo MASTER: inativos e sem preços
   // até configuração expressa; jamais criar receita/preço sem aprovação.
@@ -833,7 +847,7 @@ async function listProviderConfirmationCandidates(limit = 20) {
     `SELECT f.*
        FROM freight_orders f
       WHERE f.payment_status='PAID'
-        AND f.provider_payment_status IN ('AWAITING_PROVIDER_CONFIRMATION','AWAITING_FUNDS')
+        AND f.provider_payment_status IN ('AWAITING_PROVIDER_CONFIRMATION','AWAITING_FUNDS','PAID_AWAITING_LABEL') AND f.status='PROVIDER_PAYMENT_PENDING'
         AND f.conect_cart_id IS NOT NULL
         AND COALESCE(f.provider_payment_updated_at,f.updated_at,f.created_at) < NOW() - INTERVAL '1 minute'
       ORDER BY COALESCE(f.provider_payment_updated_at,f.updated_at,f.created_at) ASC
@@ -1075,10 +1089,28 @@ async function getOrderAddons(orderId) {
   return rows;
 }
 
-async function consumeOrderInventory(orderId, partnerEmail) {
-  const db = requireDb();
-  const addons = await getOrderAddons(orderId);
-  await db.query("BEGIN");
+async function claimCheckout(order,status,owner){
+  const client=await requireDb().connect();
+  try{
+    await client.query("BEGIN");
+    const paid=!["PAYMENT_CANCELED","PAYMENT_EXPIRED"].includes(status);
+    const {rows}=await client.query(`UPDATE freight_orders SET payment_status=$4,status=$3,
+      paid_at=CASE WHEN $4='PAID' THEN COALESCE(paid_at,now()) ELSE paid_at END,updated_at=now()
+      WHERE id=$1 AND payment_checkout_id=$2 AND payment_status='PENDING'
+      AND status IN ('PAYMENT_PENDING','CASH_REMITTANCE_PAYMENT_PENDING')
+      AND NOT is_simulation AND conect_cart_id IS NULL AND conect_package_id IS NULL
+      RETURNING *`,[order.id,order.payment_checkout_id,status,paid?"PAID":status.slice(8)]);
+    if(rows[0]&&rows[0].payment_method!=="DINHEIRO")await (paid?consumeOrderInventory:releaseOrderInventory)(order.id,owner,client);
+    await client.query("COMMIT");
+    return rows[0];
+  }catch(e){await client.query("ROLLBACK");throw e;}
+  finally{client.release();}
+}
+
+async function consumeOrderInventory(orderId, partnerEmail, transaction=null) {
+  const db = transaction||requireDb();
+  const addons = (await db.query("SELECT * FROM order_addons WHERE order_id=$1",[orderId])).rows;
+  if(!transaction)await db.query("BEGIN");
   try {
     for (const addon of addons.filter(a => a.item_id)) {
       const { rows } = await db.query(
@@ -1101,17 +1133,17 @@ async function consumeOrderInventory(orderId, partnerEmail) {
         [require("crypto").randomUUID(),partnerEmail,addon.item_id,addon.quantity,orderId]
       );
     }
-    await db.query("COMMIT");
+    if(!transaction)await db.query("COMMIT");
   } catch (error) {
-    await db.query("ROLLBACK");
+    if(!transaction)await db.query("ROLLBACK");
     throw error;
   }
 }
 
-async function releaseOrderInventory(orderId, partnerEmail) {
-  const db = requireDb();
-  const addons = await getOrderAddons(orderId);
-  await db.query("BEGIN");
+async function releaseOrderInventory(orderId, partnerEmail, transaction=null) {
+  const db = transaction||requireDb();
+  const addons = (await db.query("SELECT * FROM order_addons WHERE order_id=$1",[orderId])).rows;
+  if(!transaction)await db.query("BEGIN");
   try {
     for (const addon of addons.filter(a => a.item_id)) {
       const { rows } = await db.query(
@@ -1133,9 +1165,9 @@ async function releaseOrderInventory(orderId, partnerEmail) {
         [require("crypto").randomUUID(),partnerEmail,addon.item_id,addon.quantity,orderId]
       );
     }
-    await db.query("COMMIT");
+    if(!transaction)await db.query("COMMIT");
   } catch (error) {
-    await db.query("ROLLBACK");
+    if(!transaction)await db.query("ROLLBACK");
     throw error;
   }
 }
@@ -1776,7 +1808,7 @@ module.exports = {
   recordCustodyScan,
   listCustodyScans,
   setCheckout,
-  markPaid,
+  markPaid,claimCheckout,
   updateStatus,
   updateOrderShippingParties,
   updateProviderPayment,

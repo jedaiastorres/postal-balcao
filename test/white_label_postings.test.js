@@ -17,7 +17,7 @@ test("rejeita divergência de checkout, valor, método, líquido, estorno e bene
    {billingType:"CREDIT_CARD"},{refunds:[{}]},{split:[]},{split:[{walletId:id(),fixedValue:20}]}])
    assert.equal(postings.verified({...payment,...diff},s,"chk"),false);
 });
-test("carteira por CNPJ, isolamento, PIX, duplicidade, recuperação e pausa",async t=>{
+for(const webhook of [true,false])test("carteira por CNPJ, isolamento, PIX, duplicidade, recuperação e pausa, webhook="+webhook,async t=>{
  const pool=new PGlite();
  t.after(()=>pool.close());
  await pool.exec(`CREATE TABLE white_label_carriers(id UUID PRIMARY KEY,cnpj TEXT,asaas_wallet_id TEXT,integrated_commission_percent numeric,operational_enabled boolean,status text);
@@ -68,7 +68,10 @@ test("carteira por CNPJ, isolamento, PIX, duplicidade, recuperação e pausa",as
  assert.equal((await system.list({...wl,carrier:{id:id()}})).length,0);
  const status=async()=> (await system.list(wl))[0].status;
  await system.worker();assert.equal(carts,0);
- await system.event("chk1","CHECKOUT_PAID");await system.worker();assert.equal(carts,0);
+ await pool.query("UPDATE wl_postings SET updated_at=now()-interval '1 minute'");
+ await system.worker();assert.equal(carts,0);assert.equal(await status(),"WAITING");
+ if(webhook)await system.event("chk1","CHECKOUT_PAID");
+ else await pool.query("UPDATE wl_postings SET updated_at=now()-interval '1 minute'");
  paid=true;
  await system.worker();await system.event("chk1","CHECKOUT_PAID");await system.worker();
  assert.equal(carts,1);assert.equal(await status(),"CART");

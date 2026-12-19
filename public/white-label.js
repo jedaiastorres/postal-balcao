@@ -863,7 +863,7 @@ function resetFrete(){
  quoteView(true);
 }
 const freightLabels={CREATING:"Preparando PIX",WAITING:"Aguardando PIX",VERIFY:"Conferindo recebimento",SENDING:"Pago · em emissão",
- CART:"Pago · aguardando etiqueta",ISSUED:"Etiqueta disponível",CANCELED:"Cancelado",EXPIRED:"PIX expirado",REVIEW:"Conferência Postal · não repita a operação"};
+ CART:"Cliente pagou · etiqueta pendente",ISSUED:"Etiqueta disponível",CANCELED:"Cancelado",EXPIRED:"PIX expirado",REVIEW:"Conferência Postal · não repita a operação"};
 const processing=["CREATING","VERIFY","SENDING","CART"];
 function renderFretes(){
  const filter=$("#freteFilter").value;
@@ -881,6 +881,7 @@ function renderFretes(){
    <p>#${esc(r.id.slice(0,8))} · ${esc(new Date(r.created_at).toLocaleString("pt-BR"))} · ${esc(r.recipient)} · CEP ${esc(cep(r.destination))}</p>
    <b>${esc(freightLabels[r.status]||r.status)}</b> ${esc(r.tracking||"")}
    ${r.status==="WAITING"?"<p>Após o pagamento, aguarde a confirmação automática nesta tela.</p>":""}
+   ${r.status==="CART"?"<p>"+(r.provider_paid===true?"Postagem paga. Aguardando a etiqueta.":r.provider_paid===false?"Pagamento da postagem pendente. Não cobre o cliente novamente.":"Confirmando a postagem com a transportadora. Não repita o pagamento.")+"</p>":""}
    <div class="wl-actions">${link(r.url,"Abrir PIX no Asaas","primary")}${link(r.receipt,"Imprimir recibo · 80 mm")}${link(r.label,"Imprimir etiqueta")}${link(r.declaration,"Imprimir declaração de conteúdo")}</div>
    ${r.invoice?"<small>Envio com NF-e</small>":r.label&&!r.declaration?"<small>Declaração ainda não disponibilizada pela transportadora.</small>":""}</article>`).join("")||'<div class="empty">Nenhum frete encontrado nesta página.</div>';
 }
@@ -892,7 +893,7 @@ async function loadPostings(){
    if(version!==state.freightVersion||state.screen!=="fretes")return;
    state.freights=rows;
    renderFretes();
-   if(rows.some(r=>processing.includes(r.status)||r.status==="WAITING"))
+   if(rows.some(r=>processing.includes(r.status)||r.status==="WAITING"||(r.label&&!r.invoice&&!r.declaration)))
      state.freightTimer=setTimeout(()=>{if(!document.hidden)void loadPostings();},12000);
  }catch(e){$("#freteInfo").textContent=e.message;}
 }

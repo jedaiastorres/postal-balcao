@@ -1411,14 +1411,14 @@ async function openProviderDocument(url) {
   } catch (err) { target.close(); toast(err.message, "error"); }
 }
 
-async function openOrderLabels(order) {
+async function openOrderLabels(order,declaration=false) {
   if(!order?.id)return toast("Pedido ainda não está disponível para impressão.","error");
   // O pedido Postal possui etiqueta interna; URLs do provedor não são utilizadas nesta rota.
   const target=window.open("","_blank");
   if(!target){toast("Permita pop-ups para imprimir as etiquetas.","error");return;}
-  target.document.write("<p style=\"font-family:Arial\">Montando etiquetas dos volumes...</p>");
+  target.document.write("<p>Preparando documento...</p>");
   try{
-    const response=await fetch("/api/orders/"+encodeURIComponent(order.id)+"/labels",{credentials:"same-origin"});
+    const response=await fetch("/api/orders/"+encodeURIComponent(order.id)+(declaration?"/declarations":"/labels"),{credentials:"same-origin"});
     if(!response.ok){
       let message="Não foi possível montar as etiquetas.";
       try{message=(await response.json()).error||message;}catch{}
@@ -1668,7 +1668,9 @@ function openOrderDetails(order) {
 
 async function reprocessOrderShipment(orderId, button) {
   if (!orderId || button.disabled) return;
-  if (!window.confirm("Reprocessar a emissão deste pedido na transportadora? O sistema usará o mesmo frete pago, sem criar outra cobrança Asaas. Se o serviço ou a declaração ainda forem rejeitados, a etiqueta continuará pendente.")) return;
+  const existing=state.orders?.find(o=>o.id===orderId)?.providerPaymentRef;
+  if(existing && !window.confirm("Consultar novamente a postagem existente, sem criar outra cobrança?"))return;
+  if (!existing && !window.confirm("Reprocessar a emissão deste pedido na transportadora? O sistema usará o mesmo frete pago, sem criar outra cobrança Asaas. Se o serviço ou a declaração ainda forem rejeitados, a etiqueta continuará pendente.")) return;
   button.disabled=true;
   const original=button.textContent;
   button.textContent="Consultando postagem...";
@@ -1815,7 +1817,8 @@ function renderOrders() {
     if (canManagePostage && order.canReprocessShipment) {
       const retryBtn=document.createElement("button");
       retryBtn.className="primary"; retryBtn.type="button";
-      retryBtn.textContent="Reprocessar emissão";
+      if(order.providerPaymentRef)retryBtn.textContent="Atualizar postagem";
+      else retryBtn.textContent="Reprocessar emissão";
       retryBtn.title="Tentar novamente na transportadora usando o pedido original, sem novo pagamento.";
       retryBtn.addEventListener("click",()=>reprocessOrderShipment(order.id,retryBtn));
       actions.appendChild(retryBtn);
@@ -1829,6 +1832,14 @@ function renderOrders() {
     if (order.status === "LABEL_AVAILABLE") {
       const labelBtn=document.createElement("button"); labelBtn.className="primary"; labelBtn.type="button"; labelBtn.textContent=Number(order.packageCount||1)>1?`Imprimir ${Number(order.packageCount)} etiquetas`:"Imprimir etiqueta A6";
       labelBtn.addEventListener("click",()=>openOrderLabels(order)); actions.appendChild(labelBtn);
+      if(canManagePostage && order.packageData?.carrierMode!=="POSTAL_OWN"){
+        const doc=document.createElement("button");
+        doc.type="button";doc.className="ghost";
+        doc.disabled=!order.declarationAvailable;
+        doc.textContent=order.invoiceNumber?"Envio com documento fiscal":order.declarationAvailable?"Imprimir declaração de conteúdo":"Declaração pendente";
+        if(order.declarationAvailable)doc.addEventListener("click",()=>openOrderLabels(order,true));
+        actions.appendChild(doc);
+      }
     }
     if (order.status === "LABEL_AVAILABLE_SIMULATED") {
       const labelBtn=document.createElement("button"); labelBtn.className="primary"; labelBtn.type="button"; labelBtn.textContent="Etiqueta teste";
@@ -1860,6 +1871,20 @@ function renderOrders() {
   });
 }
 
+let orderSyncBusy=false;
+async function syncVisibleOrders(){
+  if(orderSyncBusy||document.hidden||!state.user||!$("#ordersView")?.getClientRects().length||
+     !state.orders?.some(o=>["PAYMENT_PENDING","CASH_REMITTANCE_PAYMENT_PENDING","PROVIDER_PAYMENT_PENDING","PAYMENT_CONFIRMED"].includes(o.status)||
+     (o.status==="LABEL_AVAILABLE"&&!o.invoiceNumber&&!o.declarationAvailable&&o.providerPaymentRef)))return;
+  orderSyncBusy=true;
+  try{
+    const result=await api("/api/orders");
+    if(!state.user||!$("#ordersView")?.getClientRects().length||!result.orders)return;
+    if(JSON.stringify(state.orders)!==JSON.stringify(result.orders)){state.orders=result.orders;renderOrders();}
+  }catch{}finally{orderSyncBusy=false;}
+}
+setInterval(syncVisibleOrders,15000);
+document.addEventListener("visibilitychange",syncVisibleOrders);
 async function loadOrders() {
   const host = $("#ordersList");
   if (!host) return;

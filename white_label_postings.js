@@ -20,6 +20,7 @@ async function init(pool){
  updated_at TIMESTAMPTZ DEFAULT now(), paid_at TIMESTAMPTZ,
  FOREIGN KEY(carrier_id,point_id) REFERENCES wl_points(carrier_id,id));
  ALTER TABLE wl_postings ADD COLUMN IF NOT EXISTS declaration_url TEXT;
+ ALTER TABLE wl_postings ADD COLUMN IF NOT EXISTS provider_paid BOOLEAN;
  CREATE INDEX IF NOT EXISTS wl_postings_scope ON wl_postings(carrier_id,point_id,created_at DESC);
  CREATE INDEX IF NOT EXISTS wl_postings_pending ON wl_postings(status,updated_at);`);
 }
@@ -45,7 +46,7 @@ function verified(p,s,checkout){
    !["CANCELLED","CANCELED","REFUSED","BLOCKED","REFUNDED"].includes(splits[0].status)
    :splits.length===0;
 }
-function create({pool,asaas,ready,quote,provider,parseCart,readLabel}){
+function create({pool,asaas,ready,quote,provider,parseCart,readLabel,refreshCart}){
  // Short-lived opaque offers. Losing this cache only requires a new quotation.
  const offers=new Map();
  function offer(wl,args,option,rate,pointId,clientId,commission){
@@ -132,7 +133,11 @@ function create({pool,asaas,ready,quote,provider,parseCart,readLabel}){
    const p=payments.data[0];
    if(payments.hasMore||payments.data.length!==1||!verified(p,s,row.checkout_id)){
      if(payments.data.length===1&&["PENDING","CONFIRMED"].includes(p.status))return;
-     return review(s.id,"VERIFY");
+     return review(s.id,row.status);
+   }
+   if(row.status==="WAITING"){
+     const moved=await pool.query("UPDATE wl_postings SET status='VERIFY' WHERE id=$1 AND status='WAITING' AND checkout_id=$2 RETURNING id",[row.id,row.checkout_id]);
+     if(!moved.rows.length)return;
    }
    if(!await fresh(s))return review(s.id,"VERIFY");
    // Only the winner may POST. Neither timeout nor restart can repeat a cart.
@@ -146,12 +151,13 @@ function create({pool,asaas,ready,quote,provider,parseCart,readLabel}){
  }
  async function saveCart(id,result,from,expected){
    if(result.data?.error===true)throw Error();
-   const cart=parseCart(result.data?.data||result.data);
+   const raw=result.data?.data||result.data;
+   const cart=expected&&refreshCart?await refreshCart(raw,expected):parseCart(raw);
    if(!cart.cartId||(expected&&String(cart.cartId)!==expected))throw Error();
    const label=https(cart.labelA6Url)||https(cart.labelA4Url);
    const done=cart.ready&&label&&cart.providerPaid!==false;
-   await pool.query(`UPDATE wl_postings SET status=$2,cart_id=$3,tracking=$4,label=$5,declaration_url=COALESCE($7,declaration_url),updated_at=now()
-     WHERE id=$1 AND status=$6`,[id,done?"ISSUED":"CART",String(cart.cartId),cart.trackingCode||"",done?label:null,from,https(cart.declarationUrl)||null]);
+   await pool.query(`UPDATE wl_postings SET status=$2,cart_id=$3,tracking=$4,label=$5,provider_paid=COALESCE($8,provider_paid),declaration_url=COALESCE($7,declaration_url),updated_at=now()
+     WHERE id=$1 AND status=$6`,[id,done?"ISSUED":"CART",String(cart.cartId),cart.trackingCode||"",done?label:null,from,https(cart.declarationUrl)||null,done?true:cart.providerPaid??null]);
  }
  let running=false;
  async function worker(){
@@ -159,20 +165,21 @@ function create({pool,asaas,ready,quote,provider,parseCart,readLabel}){
    running=true;
    try{
      await pool.query("UPDATE wl_postings SET status='REVIEW' WHERE status IN ('SENDING','CREATING') AND updated_at<now()-interval '10 minutes'");
-     const {rows}=await pool.query(`SELECT * FROM wl_postings WHERE status='VERIFY' OR
-       (status='CART' AND updated_at<now()-interval '2 minutes' AND paid_at>now()-interval '2 days')
+     const {rows}=await pool.query(`SELECT * FROM wl_postings WHERE status='VERIFY' OR (status='WAITING' AND checkout_id IS NOT NULL AND updated_at<now()-interval '45 seconds' AND created_at>now()-interval '2 days') OR
+       (status='CART' AND updated_at<now()-interval '75 seconds' AND paid_at>now()-interval '7 days')
        OR (status='ISSUED' AND declaration_url IS NULL AND snapshot->>'invoice' IS NULL
-         AND updated_at<now()-interval '5 minutes' AND paid_at>now()-interval '1 hour')
+         AND updated_at<now()-interval '5 minutes' AND paid_at>now()-interval '7 days')
        ORDER BY updated_at LIMIT 10`);
      for(const row of rows){
        await pool.query("UPDATE wl_postings SET updated_at=now() WHERE id=$1",[row.id]);
        try{
-         if(row.status==="VERIFY")await reconcile(row);
+         if(row.status==="VERIFY"||row.status==="WAITING")await reconcile(row);
          else {
            const result=await provider("/cart/"+encodeURIComponent(row.cart_id),{method:"GET"});
            if(row.status==="CART")await saveCart(row.id,result,"CART",row.cart_id);
            else if(!result.data?.error){
-             const cart=parseCart(result.data?.data||result.data);
+             const raw=result.data?.data||result.data;
+   const cart=expected&&refreshCart?await refreshCart(raw,expected):parseCart(raw);
              if(String(cart.cartId)===row.cart_id&&https(cart.declarationUrl))
                await pool.query("UPDATE wl_postings SET declaration_url=$2 WHERE id=$1 AND status='ISSUED'",[row.id,cart.declarationUrl]);
            }
@@ -184,7 +191,7 @@ function create({pool,asaas,ready,quote,provider,parseCart,readLabel}){
  const scope=wl=>[wl.carrier.id,wl.account.role==="WL_MASTER",wl.account.point_id||null];
  const scoped="carrier_id=$1 AND ($2::boolean OR point_id=$3)";
  async function list(wl,page=0){
-   const {rows}=await pool.query(`SELECT id,status,created_at,snapshot->>'total' AS total,
+   const {rows}=await pool.query(`SELECT id,status,created_at,provider_paid,snapshot->>'total' AS total,
      snapshot->'allocation'->>'carrier' AS service,snapshot->'allocation'->>'name' AS product,
      snapshot->'recipient'->>'name' AS recipient,snapshot->'args'->>'destination' AS destination,tracking,
      (paid_at IS NOT NULL AND payment_id IS NOT NULL) AS receipt,

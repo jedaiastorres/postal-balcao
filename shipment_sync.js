@@ -37,9 +37,18 @@ async function enrichCart(cart,expected,provider){
      if(!d||String(d.id??d.package_id)!==String(pkg.id)||d.cart_id!=null&&String(d.cart_id)!==String(expected))continue;
      for(const key of ["paid","is_paid","payment_status","postal_service_track","tracking_code","api_print_url","api_print_url_a6","api_declaration_url","postal_status"])
        if(d[key]!=null&&d[key]!=="")pkg[key]=d[key];
-     console.info("POSTAL_PACKAGE_SYNC",{fields:Object.keys(d).filter(k=>/paid|payment|status|stamp|print|billing|receipt|label/i.test(k)&&/^[a-z_]+$/i.test(k)),status:/^[a-z_ -]{1,30}$/i.test(pkg.postal_status)?pkg.postal_status:null,paid:paidState(pkg)});
    }catch(e){console.warn("POSTAL_PACKAGE_PENDING",Number(e.status)||0);}
  }
  return cart;
 }
 module.exports={cartPayment,confirmedCheckout,enrichCart};
+
+function declarationUrls(order){
+ if(!order||order.invoice_number||order.package_data?.fiscalDocument?.key||order.is_simulation||
+    order.payment_status!=="PAID"||order.status!=="LABEL_AVAILABLE"||order.package_data?.carrierMode==="POSTAL_OWN")return [];
+ const count=Number(order.package_count||1);
+ const urls=(order.shipment_volumes||[]).map(v=>v.declarationUrl);
+ if(count===1&&order.declaration_url)return [order.declaration_url];
+ return urls.length===count&&urls.every(Boolean)&&new Set(urls).size===count?urls:[];
+}
+module.exports.declarationUrls=declarationUrls;
