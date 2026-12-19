@@ -1019,7 +1019,12 @@ async function refreshShipmentFromProvider(order) {
   const payload = result.data || {};
   let cart = payload.data || payload;
   const expected = Number(order.package_count || order.package_data?.volumes?.length || 1);
+  if(cart?.id && String(cart.id)!==String(order.conect_cart_id)) throw Error("Referência de carrinho divergente.");
   let shipment = shipmentFromProviderCart(cart, expected);
+  if(shipment.providerPaid===null && !shipment.ready){
+    const fields=obj=>Object.keys(obj||{}).filter(key=>/^[a-z_]{2,48}$/i.test(key)).slice(0,60);
+    console.info("CONECT_CART_FIELDS",JSON.stringify({cart:fields(cart),pkg:fields(cart?.packages?.[0]||cart?.package?.[0]),payment:fields(cart?.payment)}));
+  }
 
   // A ConectEnvios libera uma URL assinada de impressão antes de preencher o rastreio.
   // Ao abrir essa URL para um envio já pago, a plataforma materializa a etiqueta e
@@ -1036,10 +1041,12 @@ async function refreshShipmentFromProvider(order) {
       let materialized = 0;
       for (const printUrl of printUrls) {
         try {
-          const printResponse = await fetch(printUrl, {
+          const safePrintUrl=new URL(printUrl);
+          if(safePrintUrl.protocol!=="https:"||!safePrintUrl.href.startsWith(API_URL+"/package/"))continue;
+          const printResponse = await fetch(safePrintUrl, {
             method:"GET",
             headers:providerHeaders(),
-            redirect:"follow",
+            redirect:"error",
             signal:AbortSignal.timeout(30000)
           });
           const printType = String(printResponse.headers.get("content-type") || "").toLowerCase();
