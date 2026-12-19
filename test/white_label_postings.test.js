@@ -80,3 +80,15 @@ test("carteira por CNPJ, isolamento, PIX, duplicidade, recuperação e pausa",as
  await system.rollout();assert.equal((await active()).length,0);
  await system.event("chk4","CHECKOUT_PAID");await system.worker();assert.equal(carts,2);assert.equal(await status(),"REVIEW");
 });
+test("diagnóstico de carteira distingue falta de vínculo, divergência e acesso negado sem ativar",async()=>{
+ const pool={query:async sql=>{assert.match(sql,/^SELECT/);return {rows:[]};}};
+ const c={id:carrier,asaas_wallet_id:wallet,cnpj};
+ for(const [data,expected] of [[[],"UNLINKED"],[[{walletId:wallet,cpfCnpj:"11111111111111"}],"MISMATCH"],[null,"ACCESS"]]){
+   const asaas={asaasFetch:async(path,options)=>{
+     assert.equal(options.method,"GET");
+     if(!data)throw Object.assign(Error(),{status:403});
+     return {data};
+   }};
+   assert.equal(await postings.create({pool,asaas}).walletStatus(c),expected);
+ }
+});
