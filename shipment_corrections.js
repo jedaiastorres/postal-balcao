@@ -144,4 +144,13 @@ function providerErrorSummary(input) {
   return "A transportadora não concluiu a emissão. Confira os dados e o histórico; se já houve tentativa, solicite conferência antes de repetir.";
 }
 
-module.exports={canAttachInvoice,validateDeclaration,validDocument,canEditOrder,canRetryShipment,correctedParty,providerErrorSummary};
+function pendingLabelMessage(shipment) {
+  const paid=shipment?.providerPaid;
+  const status=String(shipment?.providerStatus||"");
+  if(paid===true) return "Pagamento à ConectEnvios confirmado. Aguardando etiqueta e rastreio.";
+  if(paid===false || /aguardando pagamento|awaiting payment|unpaid/i.test(status))
+    return "Cliente já pagou. A Postal deve conferir o pagamento da postagem existente na ConectEnvios. Não cobre o cliente novamente.";
+  return "Cliente já pagou. A ConectEnvios não confirmou o pagamento da postagem. Confira o envio existente no painel antes de qualquer débito.";
+}
+
+module.exports={pendingLabelMessage,canAttachInvoice,validateDeclaration,validDocument,canEditOrder,canRetryShipment,correctedParty,providerErrorSummary};

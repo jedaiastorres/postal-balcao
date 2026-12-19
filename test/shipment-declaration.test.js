@@ -20,3 +20,9 @@ test("motivos de recusa permanecem específicos e sem dados pessoais",()=>{
     assert.doesNotMatch(summary,/pessoa privada/);
   }
 });
+const {pendingLabelMessage}=require("../shipment_corrections");
+test("pagamento do cliente não comprova o da postagem",()=>{
+  assert.match(pendingLabelMessage({providerPaid:null}),/não confirmou/);
+  assert.match(pendingLabelMessage({providerPaid:false}),/Não cobre/);
+  assert.match(pendingLabelMessage({providerPaid:true}),/confirmado/);
+});

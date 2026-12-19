@@ -1076,9 +1076,9 @@ async function refreshShipmentFromProvider(order) {
   }
 
   const awaitingFunds =
-    String(order.provider_payment_status || "").toUpperCase() === "AWAITING_FUNDS" ||
+    (shipment.providerPaid==null && String(order.provider_payment_status || "").toUpperCase() === "AWAITING_FUNDS") ||
     shipment.providerPaid === false ||
-    /aguardando pagamento|awaiting payment|unpaid/i.test(shipment.providerStatus || "");
+    (shipment.providerPaid==null && /aguardando pagamento|awaiting payment|unpaid/i.test(shipment.providerStatus || ""));
   console.log("CONECTENVIOS_CART_STATE", order.id, JSON.stringify({
     cartId: shipment.cartId || order.conect_cart_id || null,
     providerPaymentStatus: order.provider_payment_status || null,
@@ -1099,9 +1099,7 @@ async function refreshShipmentFromProvider(order) {
     await db.updateProviderPayment(order.id,{
       status:awaitingFunds ? "AWAITING_FUNDS" : "AWAITING_PROVIDER_CONFIRMATION",
       ref:shipment.cartId || shipment.packageId || null,
-      error:awaitingFunds
-        ? "Envio criado na transportadora e aguardando liberação financeira."
-        : `Aguardando etiquetas/rastreios dos volumes (${shipment.volumes.length}/${expected}).`
+      error:shipmentCorrections.pendingLabelMessage(shipment)
     });
     if (awaitingFunds) {
       await db.addOrderEvent(order.id, "PROVIDER_AWAITING_FUNDS", "Aguardando liberação financeira",
@@ -1475,13 +1473,11 @@ async function createShipmentFromOrderUnlocked(order) {
 
   if (!shipment.ready) {
     await db.saveProviderPendingShipment(order.id,shipment);
-    const awaitingFunds = shipment.providerPaid === false || /aguardando pagamento|awaiting payment|unpaid/i.test(shipment.providerStatus || "");
+    const awaitingFunds = shipment.providerPaid === false || (shipment.providerPaid==null && /aguardando pagamento|awaiting payment|unpaid/i.test(shipment.providerStatus || ""));
     await db.updateProviderPayment(order.id,{
       status:awaitingFunds ? "AWAITING_FUNDS" : "AWAITING_PROVIDER_CONFIRMATION",
       ref:shipment.cartId || shipment.packageId || null,
-      error:awaitingFunds
-        ? "Envio criado na transportadora e aguardando liberação financeira."
-        : `Postagem criada na transportadora; aguardando etiquetas/rastreios dos volumes (${shipment.volumes.length}/${storedVolumes.length}).`
+      error:shipmentCorrections.pendingLabelMessage(shipment)
     });
     await db.addOrderEvent(
       order.id,
@@ -1578,7 +1574,11 @@ function publicOrder(order) {
     providerPaymentStatus: order.provider_payment_status || "PENDING",
     providerPaymentRef: order.provider_payment_ref || "",
     providerPaymentAttempts: Number(order.provider_payment_attempts || 0),
-    providerPaymentLastError: shipmentCorrections.providerErrorSummary(order.provider_payment_last_error),
+    providerPaymentLastError: order.status==="PROVIDER_PAYMENT_PENDING" && order.payment_status==="PAID" && order.conect_cart_id &&
+      ["AWAITING_FUNDS","AWAITING_PROVIDER_CONFIRMATION"].includes(order.provider_payment_status)
+      ? shipmentCorrections.pendingLabelMessage({providerPaid:order.provider_payment_status==="AWAITING_FUNDS"?false:
+          order.provider_payment_last_error===shipmentCorrections.pendingLabelMessage({providerPaid:true})?true:null})
+      : shipmentCorrections.providerErrorSummary(order.provider_payment_last_error),
     canEditShippingDetails: shipmentCorrections.canEditOrder(order),
     canAttachInvoice: shipmentCorrections.canAttachInvoice(order),
     canReprocessShipment: shipmentCorrections.canRetryShipment(order),
@@ -5222,7 +5222,7 @@ app.post("/api/orders/:id/reprocess-shipment", requireAuth, requireRole("ADMIN",
       ready:Boolean(shipment?.ready || updated?.status==="LABEL_AVAILABLE"),
       message:shipment?.ready || updated?.status==="LABEL_AVAILABLE"
         ?"Etiqueta liberada. Você já pode imprimir."
-        :"Postagem reconsultada. Aguardando liberação da etiqueta pela transportadora; não é necessário pagar novamente.",
+        :shipmentCorrections.pendingLabelMessage(shipment),
       order:publicOrderForUser(updated,req.user)
     });
   } catch(error) {
