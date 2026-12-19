@@ -813,11 +813,11 @@ function pruneProviderQuoteCache(now = Date.now()) {
   }
 }
 
-async function fetchProviderQuoteCached(providerCepFrom, cepTo, volume) {
+async function fetchProviderQuoteCached(providerCepFrom, cepTo, volume, fresh=false) {
   const key = providerQuoteCacheKey(providerCepFrom, cepTo, volume);
   const now = Date.now();
   const cached = providerQuoteCache.get(key);
-  if (cached && cached.expiresAt > now) {
+  if (!fresh && cached && cached.expiresAt > now) {
     return { data: cached.data, cached: true };
   }
   if (cached) providerQuoteCache.delete(key);
@@ -1846,6 +1846,10 @@ async function processAsaasWebhookEvent(eventRow) {
   const order = checkoutId ? await db.getOrderByCheckoutId(checkoutId) : null;
   const topup = !order && checkoutId ? await clientDb.getTopupByCheckoutId(checkoutId) : null;
 
+  if (!order && !topup && checkoutId && await wlPostings.event(checkoutId,eventType)) {
+    await db.markWebhookProcessed(eventRow.id,null);
+    return;
+  }
   if (!order && !topup) {
     await db.markWebhookProcessed(eventRow.id, "Pedido ou recarga não encontrados para o checkout.");
     return;
@@ -4258,7 +4262,28 @@ interlineApi.install({
 });
 
 // Portal independente com cookies, contas e isolamento próprios de White Label.
+const wlPostings=require("./white_label_postings").create({
+  pool:db.pool,asaas,provider:providerFetch,parseCart:shipmentFromProviderCart,
+  readLabel:async raw=>{
+    const url=new URL(raw);
+    if(url.protocol!=="https:"||!url.href.startsWith(API_URL+"/package/"))throw Error();
+    const response=await fetch(url,{headers:providerHeaders(),redirect:"error",signal:AbortSignal.timeout(30000)});
+    if(!response.ok)throw Error();
+    const bytes=Buffer.from(await response.arrayBuffer());
+    if(bytes.subarray(0,5).toString()!=="%PDF-")throw Error();
+    return bytes;
+  },
+  ready:()=>Boolean(ENABLE_SHIPMENT_CREATION && TOKEN && paymentOperational()),
+  quote:async(a,percent)=>{
+    const result=await fetchProviderQuoteCached(a.origin,a.destination,{
+      weightGrams:a.weight,width:a.width,height:a.height,length:a.length
+    },true);
+    if(result.data?.error===true)return [];
+    return normalizeQuote(result.data,quotePricing.pointCommissionRate({commission_percent:percent},0));
+  }
+});
 whiteLabelPortal.register({
+  wlPostings,
   app,db,requireAuth,requireRole,signSession,verifySession,parseCookies,
   hashPassword,verifyPassword,checkLoginRate,recordLoginFailure,clearLoginFailures,audit,
   lookupFiscalDocument,
@@ -4278,7 +4303,7 @@ whiteLabelPortal.register({
         {commission_percent:Number(carrier.integrated_commission_percent||0)},0);
       const priced=normalizeQuote(quoted.data,partnerCommissionRate);
       const options=whiteLabelHybrid.sanitizeIntegratedOptions(priced);
-      return {status:options.length?"AVAILABLE":"NONE",options};
+      return {status:options.length?"AVAILABLE":"NONE",options,priced};
     }catch(error){
       if(error.status===422)return {status:"NONE",options:[]};
       console.warn("WL_PROVIDER_QUOTE_FAIL",error.status||error.name||"network");
@@ -6174,6 +6199,7 @@ async function start() {
     console.warn("ASAAS_SELF_TEST_SKIPPED Pix key ainda não ativa.");
   }
 
+  wlPostings.rollout().catch(()=>console.warn("WL_PIX_ROLLOUT_ERROR"));
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Postal Balcao V1.9.0 disponivel na porta ${PORT}`);
     console.log(`ConectEnvios: ${TOKEN ? "configurada" : "modo demonstracao"}`);
@@ -6182,6 +6208,7 @@ async function start() {
   });
 
   setInterval(() => {
+    wlPostings.worker().catch(()=>console.warn("WL_POSTINGS_WORKER_ERROR"));
     processPendingAsaasEvents().catch(error => console.error("webhook worker error:", error.message));
   }, 10000).unref();
 

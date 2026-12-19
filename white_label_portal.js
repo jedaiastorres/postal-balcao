@@ -18,7 +18,7 @@ const interlineRules=require("./interline_network");
 
 function register({app,db,requireAuth,requireRole,signSession,verifySession,
                    parseCookies,hashPassword,verifyPassword,checkLoginRate,
-                   recordLoginFailure,clearLoginFailures,audit,quoteIntegrated,lookupFiscalDocument}){
+                   recordLoginFailure,clearLoginFailures,audit,quoteIntegrated,lookupFiscalDocument,wlPostings}){
   const pool=db.pool;
   const text=value=>String(value??"").trim();
   const carrierCode=value=>text(value).toUpperCase();
@@ -87,6 +87,7 @@ function register({app,db,requireAuth,requireRole,signSession,verifySession,
   }
 
 
+  wlPostings?.register({app,authenticate,password:blockNewUsersUntilPasswordChanged,requireAuth,requireRole,safeError});
   // Clientes cadastrados entram no portal com marca própria e sessão separada
   // dos operadores e do MASTER. A conta não usa cookie nem API da Postal.
   const customerCookie=(value,age)=>"wl_customer_session="+encodeURIComponent(value)+
@@ -642,7 +643,15 @@ function register({app,db,requireAuth,requireRole,signSession,verifySession,
       // Primeiro calcula a comissão contratual da Postal e da rede.
       // Depois divide exclusivamente a fatia White Label entre ponto e MASTER.
       const combined=hybrid.mergeHybridOptions(own,networkOptions,brand,true);
-      const options=combined.map(option=>wlClients.allocateCommission(option,pointId?commission:0,master));
+      const options=combined.map(option=>{
+        const shown=wlClients.allocateCommission(option,pointId?commission:0,master);
+        if(option.source==="INTEGRATED"){
+          const i=networkOptions.findIndex(item=>item.id===option.id);
+          const offer=wlPostings?.offer(req.wl,args,option,integrated.priced?.[i],pointId,clientId,pointId?commission:0);
+          if(offer)shown.posting=offer;
+        }
+        return shown;
+      });
       res.setHeader("Cache-Control","private,no-store");
       res.json({
         brand,simulation:true,shippingEnabled:false,paymentsEnabled:false,

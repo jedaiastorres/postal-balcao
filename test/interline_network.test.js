@@ -86,7 +86,7 @@ test("testa inserções, aceitações e bloqueio de operação usando PostgreSQL
    connect:async()=>({query:(q,p)=>database.query(q,p||[]),release(){}})
  };
  try{
-   await database.exec("CREATE TABLE white_label_carriers(id UUID PRIMARY KEY, operational_enabled BOOLEAN NOT NULL DEFAULT FALSE);");
+   await database.exec("CREATE TABLE white_label_carriers(id UUID PRIMARY KEY, asaas_wallet_id TEXT, operational_enabled BOOLEAN NOT NULL DEFAULT FALSE);");
    await database.query("INSERT INTO white_label_carriers(id) VALUES($1),($2)",[tenantA,tenantB]);
    await data.init(pool);
    await data.ensureMember(pool,wlA,"Transportadora A",tenantA);
@@ -148,6 +148,20 @@ test("testa inserções, aceitações e bloqueio de operação usando PostgreSQL
    await data.updateLeg(pool,wlB,"b",delivery.id,"ACCEPTED");
    const ready=await data.updateLeg(pool,"POSTAL","master",transfer.id,"ACCEPTED");
    assert.equal(ready.orderStatus,"READY");
+   const finance=require("../interline_finance");
+   await database.query("UPDATE white_label_carriers SET asaas_wallet_id='confidential-demo'");
+   const plan=await finance.forOrder(pool,wlA,created.id,199);
+   assert.equal(plan.beneficiaries.length,3);
+   assert.equal(plan.transfersCents,7500);
+   assert.equal(plan.postalRetainedCents,4500);
+   assert.equal(plan.sellerNetCents,5000);
+   assert.equal(plan.marginAfterFeeCents,3500);
+   assert.ok(plan.warnings.some(x=>x.includes("repetida")));
+   assert.ok(!JSON.stringify(plan).includes("confidential-demo"));
+   assert.deepEqual(await finance.forOrder(pool,"POSTAL",created.id,199),plan);
+   await assert.rejects(()=>finance.forOrder(pool,wlB,created.id,199),{status:404});
+   await assert.rejects(()=>finance.forOrder(pool,"WL:unknown",created.id,199),{status:404});
+   assert.equal((await data.listOrders(pool,wlA))[0].payment_status,"NOT_CHARGED");
    await assert.rejects(()=>data.updateLeg(pool,wlA,"a",order.legs[0].id,"IN_PROGRESS"),
      /cobrança e conciliação/);
    const values=await database.query(

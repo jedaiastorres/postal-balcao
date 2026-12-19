@@ -138,7 +138,7 @@ test("telas reutilizam cliente na cotação e na coleta, mantendo recebimento bl
  assert.match(ui,/async function loadClients\(\)/);
  assert.match(ui,/option\.masterShare/);
  assert.match(ui,/option\.pointShare/);
- assert.match(html,/Transações financeiras desativadas/);
+ assert.match(html,/A rede compartilhada continua em simulação/);
  for(const source of ["public/white-label.js","white_label_portal.js","white_label_clients_db.js"])
    new vm.Script(read(source));
 });

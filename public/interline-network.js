@@ -55,7 +55,7 @@ function mount(root,{prefix,request}){
    '<section class="interline-block"><div class="section-head"><h4>Meus serviços publicados</h4><button type="button" class="ghost" data-network-refresh>Atualizar rede</button></div>'+
      '<div data-network-lanes class="interline-results">Carregando…</div></section>'+
    '<section class="interline-block"><h4>Solicitações e etapas da rede</h4><div data-network-orders class="interline-results">Carregando…</div></section>'+
-   '<section class="interline-block"><h4>Financeiro e repasses</h4><p data-network-finance class="note">Verificando requisitos de integração Asaas…</p></section>';
+   '<section class="interline-block"><h4>Financeiro e repasses</h4><div data-network-finance class="note">Verificando requisitos de integração Asaas…</div></section>';
  const one=selector=>root.querySelector(selector),all=selector=>[...root.querySelectorAll(selector)];
  const err=message=>{const field=one("[data-network-status]");field.textContent=message;field.setAttribute("role","alert");};
  async function api(path,opts){return request(prefix+path,opts||{});}
@@ -100,6 +100,8 @@ function mount(root,{prefix,request}){
      esc(o.trackingCode)+'</strong><span>'+esc(statuses[o.status]||o.status)+'</span></div>'+
      '<small>'+esc(o.origin)+' → '+esc(o.destination)+' · '+esc(o.senderName)+' → '+esc(o.recipientName)+'</small>'+
      financial+legs+
+     (financial&&o.status==="READY"&&o.paymentStatus==="NOT_CHARGED"?
+       '<button type="button" class="ghost" data-preview="'+esc(o.id)+'">Simular repasses PIX</button><div data-preview-result aria-live="polite"></div>':"")+
      (own&&["PENDING_ACCEPTANCE","READY","NEEDS_REPLAN"].includes(o.status)?
        '<button class="ghost" type="button" data-cancel-order="'+esc(o.id)+'">Cancelar proposta</button>':"")+
      '</article>';
@@ -115,9 +117,8 @@ function mount(root,{prefix,request}){
    renderLanes(result.lanes||[]);
    orders=result.orders||[];renderOrders();
    const finance=await api("/finance");
-   one("[data-network-finance]").textContent=finance.ready?
-     "Gateway conectado. Verifique contratos e liquidações.":
-     "Pagamentos e repasses ainda bloqueados: "+(finance.requirements||[]).join(" · ");
+   one("[data-network-finance]").innerHTML='<strong>Financeiro bloqueado · '+Number(finance.completedChecks||0)+' de '+Number(finance.totalChecks||0)+' verificações concluídas</strong>'+
+     (finance.checks||[]).map(c=>'<p><b>'+(c.done?"Conferido":"Pendente")+' · '+esc(c.label)+'</b><br>'+esc(c.detail)+'</p>').join("");
   }catch(e){err(e.message);}
  }
  one("[data-network-join]").addEventListener("click",async()=>{
@@ -141,11 +142,26 @@ function mount(root,{prefix,request}){
   }catch(error){err(error.message);}finally{button.disabled=false;}
  });
  root.addEventListener("click",async event=>{
-  const btn=event.target.closest("[data-network-toggle],[data-leg-id],[data-cancel-order],[data-network-refresh]");
+  const btn=event.target.closest("[data-preview],[data-network-toggle],[data-leg-id],[data-cancel-order],[data-network-refresh]");
   if(!btn||!root.contains(btn))return;
   if(btn.hasAttribute("data-network-refresh"))return refresh();
   btn.disabled=true;
   try{
+   if(btn.dataset.preview){
+    const host=btn.parentElement.querySelector("[data-preview-result]");
+    host.textContent="Calculando…";
+    try{
+      const p=await api("/orders/"+encodeURIComponent(btn.dataset.preview)+"/finance-preview");
+      host.innerHTML='<p><strong>Simulação PIX · Cobrança central pela Postal</strong></p>'+
+       '<p>Frete '+brl(p.grossCents)+' + tarifa PIX estimada '+brl(p.feeCents)+'</p><p><strong>Total do cliente '+brl(p.customerTotalCents)+'</strong> · Líquido para divisão '+brl(p.netCents)+'</p>'+
+       p.beneficiaries.map(x=>'<p>'+esc(x.name)+(x.issuer?" (retido na Postal)":" (repasse)")+(x.seller?" · vendedor":"")+' · '+brl(x.amountCents)+'</p>').join("")+
+       '<p>Total de repasses '+brl(p.transfersCents)+' · Retido na Postal '+brl(p.postalRetainedCents)+'</p>'+
+       '<p>Margem do vendedor '+brl(p.marginAfterFeeCents)+'. A tarifa é somada ao frete uma única vez e não entra no cálculo das comissões. Nenhuma cobrança ou transferência é feita.</p>'+
+       p.warnings.map(w=>'<p class="interline-warning">'+esc(w)+'</p>').join("")+
+       (p.rehearsal?'<small>Cenário fictício com confirmação, recebimento, evento duplicado ignorado e estorno integral. Nenhuma carteira foi validada.</small>':"");
+    }catch(error){host.textContent=error.message;}
+    return;
+   }
    if(btn.dataset.networkToggle){
     await api("/lanes/"+encodeURIComponent(btn.dataset.networkToggle),{
       method:"PATCH",body:JSON.stringify({active:btn.dataset.setactive==="true"})});

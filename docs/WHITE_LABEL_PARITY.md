@@ -54,7 +54,7 @@ A equivalência só estará concluída quando todos os módulos marcados como **
 
 ## Rede integrada Postal + White Label — marco 2026-11-25
 
-Modelo comercial aprovado: **a empresa que vende mantém o cliente, a cobrança e a responsabilidade comercial**. A Postal recebe a comissão contratada (uma única vez), mesmo quando outra empresa faz a coleta, transferência ou entrega. Os operadores só participam após adesão e aceitação voluntária.
+Modelo comercial aprovado: **a empresa que vende mantém o cliente e a responsabilidade comercial. A Postal centraliza a cobrança no Asaas**. A Postal recebe a comissão contratada (uma única vez), mesmo quando outra empresa faz a coleta, transferência ou entrega. Os operadores só participam após adesão e aceitação voluntária.
 
 Implementado neste marco:
 - Cadastro de participação na rede por MASTER (opt-in), nunca por operador/cliente; a Postal opta em seu próprio MASTER.
@@ -65,7 +65,7 @@ Implementado neste marco:
 - Controles para não misturar empresas, impedir alterações de etapas de outras transportadoras, evitar duplicidade da mesma proposta e impedir início de execução sem pagamento efetivamente conciliado.
 - Logomarca J&T Express fornecida pelo usuário, mapeada no catálogo compartilhado de imagens de cotações.
 
-**Pagamento real ainda bloqueado:** o Postal Balcão possui credencial Asaas central, mas o modelo comercial adotado requer que **a conta da empresa vendedora emita a cobrança**, com recebedores autorizados. Antes de produzir efeitos financeiros, precisamos de credencial/API da empresa vendedora ou mecanismo aprovado de subconta, wallets verificadas para cada executora, split habilitado, webhook de pagamento e de liquidação, estorno parcial/total, divergências, conciliação e tratamento de falhas. O uso de walletId isolado não autoriza debitar cliente. O código de rede não executa cobranças, repasses ou emissão automática.
+**Cobrança centralizada na Postal — simulação.** A empresa vendedora pode ser distinta da emissora. A Postal retém sua comissão e as próprias etapas. Se também for vendedora, retém sua margem. Cada parceiro recebe um único repasse agregado. O cliente paga o frete mais a tarifa PIX estimada uma única vez por pedido. O total do cliente (customerTotalCents) inclui a tarifa e é a referência para recebimento e estorno integral simulados. O frete contratado (grossCents) continua sendo a base das comissões. Não aplicar novo acréscimo ao total já calculado. O rascunho interno não envia dados ao Asaas e não deve ser exposto ao navegador. Uma carteira cadastrada não comprova titularidade.
 
 Regra Asaas a integrar na próxima etapa: a carteira emissora não deve constar como recebedora do próprio split; cada recebedor recebe valor fixo efetivo somente até o líquido de taxas Asaas, e eventual divergência bloqueia conciliação. O lançamento de receita de etapa executada só poderá ser reconhecido após evento de execução com prova e liquidação validada.
 
@@ -77,5 +77,5 @@ A rede integrada **não deve receber acesso a carteiras ou chaves de API de terc
 - Migração aditiva: `operational_enabled` inicia falso para cadastros existentes e novos. O estado comercial DRAFT permanece técnico; a interface apresenta o estado operacional efetivo. Alteração grava autor e data no cadastro e evento de auditoria. Cadastro, usuários, marca, tarifas, clientes, carteiras e ordens existentes permanecem intactos.
 - Configuração, acesso já provisionado, cotações simuladas, consulta e conclusão/cancelamento de ordens existentes continuam disponíveis, inclusive após pausa. A rede continua a permitir preparar a adesão e tarifas; só empresas liberadas aparecem como ofertantes e podem participar de novas contratações. O opt-in de rede continua obrigatório.
 - **Financeiro e emissão permanecem bloqueados**, mesmo com carteira cadastrada e operação liberada. Não existe endpoint de habilitação financeira nesta etapa. O cliente continua apenas cotando e preparando dados. Nenhuma cobrança, etiqueta real, transferência ou split é acionado pela liberação operacional.
-- Pré-requisitos da próxima fase: conta emissora individual/credencial autorizada, titularidade e aprovação das carteiras, split habilitado, pedidos e preços congelados por tenant, emissão e reprocessamento isolados, autenticação de webhooks, idempotência, estornos e conciliação em sandbox; liberação financeira só após autorização.
+- Pré-requisitos da próxima fase: conta emissora central da Postal validada, titularidade e aprovação das carteiras, split habilitado, pedidos e preços congelados por tenant, emissão e reprocessamento isolados, autenticação de webhooks, idempotência, estornos e conciliação em sandbox; liberação financeira só após autorização.
 - Deploy: revisar PR, verificar testes, fazer backup/confirmar migração aditiva e validar dois tenants em ambiente de teste. Não ativar automaticamente parceiros existentes nem alterar variáveis globais do Postal.

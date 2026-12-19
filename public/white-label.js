@@ -27,7 +27,7 @@ async function api(url,options={}){
 }
 function applyBrand(brand){
   state.brand=brand;
-  $("#wlOperationalStatus").textContent=brand.operationalEnabled?"Operação liberada · financeiro bloqueado":"Configuração e cotações · operação pendente";
+  $("#wlOperationalStatus").textContent=brand.postingPix?"Postagem integrada com PIX":brand.operationalEnabled?"Operação liberada · financeiro bloqueado":"Configuração e cotações · operação pendente";
   $$("#wlCollectionForm button[type=submit]").forEach(button=>button.disabled=!brand.operationalEnabled);
   if($("#wlQuoteCollectionShortcut"))$("#wlQuoteCollectionShortcut").disabled=!brand.operationalEnabled;
   document.title=(brand.name||"Transportadora")+" · White Label";
@@ -92,18 +92,19 @@ function showAuth(account,csrf,finance){
   $("#passwordPanel").classList.toggle("hidden",!account.mustChangePassword);
   $("#wlOperatorCollectionPoint").classList.toggle("hidden",account.role==="WL_MASTER");
   $("#walletStatus").textContent=finance?.walletConfigured
-    ?"Carteira cadastrada pelo MASTER Postal. Homologação financeira pendente."
+    ?"Carteira cadastrada pelo MASTER Postal. Confira a habilitação no painel."
     :"Carteira Asaas pendente. O MASTER Postal deve configurar e verificar a conta.";
   activate("overview");
   loadRoutes();
   loadPoints().then(()=>{if(account.role==="WL_MASTER")loadUsers();loadCollections();loadClients();});
 }
 function activate(name){
+  if(name==="quotes")loadPostings();
   if(["users","finance","points","network"].includes(name)){
     if(state.account?.role!=="WL_MASTER")return;
   }
   const titles={overview:"Dashboard",points:"Unidades e Pontos",collections:"Coletas",clients:"Clientes Fixos",network:"Rede Integrada",tariffs:"Rotas e Preços",
-    quotes:"Simular Frete",users:"Equipe",brand:"Minha Marca",finance:"Carteira e Repasses"};
+    quotes:"Cotar e postar",users:"Equipe",brand:"Minha Marca",finance:"Carteira e Repasses"};
   $$(".tab").forEach(btn=>{
     const active=btn.dataset.tab===name;
     btn.classList.toggle("active",active);
@@ -154,7 +155,7 @@ $("#loginForm").addEventListener("submit",async event=>{
     if(fresh.brand)applyBrand(fresh.brand);
     state.finance=fresh.finance;
     $("#walletStatus").textContent=fresh.finance.walletConfigured
-      ?"Carteira cadastrada; homologação e split ainda pendentes."
+      ?"Carteira cadastrada. Confira a habilitação no painel."
       :"Carteira Asaas ainda não cadastrada.";
     $("#loginPassword").value="";
   }catch(error){errorText(error.message);}finally{btn.disabled=false;}
@@ -617,6 +618,7 @@ $("#quoteForm").addEventListener("submit",async event=>{
   event.preventDefault();errorText("");
   const button=event.currentTarget.querySelector('button[type="submit"]');
   button.disabled=true;
+  $("#postingEditor").replaceChildren();
   $("#quoteResults").textContent="Consultando as rotas próprias e as transportadoras da rede...";
   $("#quoteComparisonStatus").textContent="";
   const params=new URLSearchParams({
@@ -643,7 +645,7 @@ $("#quoteForm").addEventListener("submit",async event=>{
     $("#quoteComparisonStatus").textContent=
       ownCount+" rota(s) própria(s) · "+integratedCount+" opção(ões) integrada(s). "+stateText;
     $("#quoteResults").innerHTML=options.length
-      ?'<p class="note">Simulação sem pagamento ou emissão. O valor exibido é o preço final estimado de venda.</p>'+
+      ?'<p class="note">A cotação não gera cobrança. O botão de postagem aparece apenas para tarifas habilitadas com valor declarado.</p>'+
         options.map(option=>{
           const own=option.source==="OWN";
           const carrier=esc(option.carrier||state.brand?.name||"Transportadora");
@@ -661,10 +663,12 @@ $("#quoteForm").addEventListener("submit",async event=>{
             quoteCarrierMark(option)+
             '<div class="wl-quote-carrier-copy"><small class="quote-source">'+esc(type)+'</small>'+
             '<strong>'+carrier+'</strong><span>'+service+'</span><small>'+esc(deadline)+'</small></div></div>'+
-            '<div class="list-price"><strong>'+money(option.total)+'</strong>'+earning+'</div></div>';
+            '<div class="list-price"><strong>'+money(option.total)+'</strong>'+earning+
+              (option.posting?'<button class="primary" type="button" data-posting="'+esc(option.posting.id)+'">Postar com PIX · '+money(option.posting.total)+'</button>':'')+'</div></div>';
         }).join("")
       :'<div class="empty">Nenhuma opção disponível para os dados informados. Verifique as rotas e tente novamente.</div>';
     activateQuoteLogoFallbacks();
+    $$("#quoteResults [data-posting]").forEach(btn=>btn.onclick=()=>editPosting(options.find(o=>o.posting?.id===btn.dataset.posting)));
   }catch(error){
     $("#quoteResults").textContent="";
     $("#quoteComparisonStatus").textContent="";
@@ -726,3 +730,49 @@ $("#copyCredentials").addEventListener("click",async()=>{
     if(current?.ok){if(current.brand)applyBrand(current.brand);showAuth(current.account,current.csrf,current.finance);}
   }catch(error){errorText(error.message);}
 })();
+
+function editPosting(option){
+ const p=option.posting;
+ const editor=$("#postingEditor");
+ const party=(key,title,zip)=>'<h3 class="wide">'+title+' · CEP '+esc(cep(zip))+'</h3>'+
+   Object.entries({name:"Nome ou razão social",document:"CPF ou CNPJ",phone:"Telefone com DDD",city:"Cidade",
+     address:"Endereço",number:"Número",neighborhood:"Bairro",complement:"Complemento (opcional)"})
+   .map(([k,label])=>'<label>'+label+'<input name="'+key+'_'+k+'" maxlength="120" '+(k==="complement"?"":"required")+'></label>').join("");
+ editor.innerHTML='<form class="fields grid-form"><h3 class="wide">'+esc(option.carrier+" · "+option.name)+' · '+p.weight+' g</h3>'+
+   party("sender","Remetente",p.origin)+party("recipient","Destinatário",p.destination)+
+   '<label class="wide">Chave de NF-e (44 dígitos)<input name="invoice" pattern="[0-9]{44}" maxlength="44"></label>'+
+   '<label class="wide">Se dispensado da NF-e, declare um item de '+money(p.declared)+' (1 unidade)<input name="description" minlength="3" maxlength="50"></label>'+
+   '<p class="wide">Frete '+money(option.total)+' + tarifa PIX '+money(p.fee)+' = <strong>'+money(p.total)+'</strong>. Emissão automática após confirmação do pagamento.</p>'+
+   '<button class="primary" type="submit">Gerar PIX de '+money(p.total)+'</button><p class="wide" role="alert"></p></form>';
+ editor.scrollIntoView({block:"start"});
+ const form=editor.querySelector("form");
+ form.onsubmit=async e=>{
+   e.preventDefault();
+   const data=new FormData(form);
+   const read=key=>Object.fromEntries([...data].filter(([k])=>k.startsWith(key+"_")).map(([k,v])=>[k.split("_")[1],v]));
+   const msg=form.querySelector("[role=alert]");
+   if(Boolean(data.get("invoice"))===Boolean(data.get("description")))return msg.textContent="Informe a NF-e ou a declaração, apenas uma opção.";
+   if(!confirm("Gerar cobrança real de "+money(p.total)+" para esta postagem?"))return;
+   const btn=form.querySelector("button");
+   btn.disabled=true;
+   try{
+     const r=await api("/api/wl/postings",{method:"POST",body:JSON.stringify({id:p.id,total:p.total,
+       sender:read("sender"),recipient:read("recipient"),description:data.get("description"),invoice:data.get("invoice")})});
+     $("#quoteResults").replaceChildren();
+     editor.innerHTML='<p>Postagem registrada. <a target="_blank" rel="noopener noreferrer" href="'+esc(r.url)+'">Abrir PIX no Asaas</a></p>';
+     await loadPostings();
+   }catch(error){msg.textContent=error.message;btn.disabled=false;}
+ };
+}
+async function loadPostings(){
+ const target=$("#postingHistory");
+ const labels={CREATING:"Preparando PIX",WAITING:"Aguardando PIX",VERIFY:"Conferindo recebimento",SENDING:"Pago · em emissão",
+   CART:"Pago · aguardando etiqueta",ISSUED:"Etiqueta liberada",CANCELED:"Cancelado",EXPIRED:"PIX expirado",REVIEW:"Conferência Postal · não repita a operação"};
+ try{
+   const rows=await api("/api/wl/postings");
+   target.innerHTML=rows.map(r=>'<div class="list-item"><div><strong>'+esc(r.service)+' · '+money(r.total)+'</strong><br>'+
+     esc(r.id.slice(0,8))+' · '+esc(labels[r.status]||r.status)+' '+esc(r.tracking||"")+'</div>'+
+     (r.url||r.label?'<a target="_blank" rel="noopener noreferrer" href="'+esc(r.url||r.label)+'">'+(r.label?"Imprimir etiqueta":"Abrir PIX")+'</a>':'')+'</div>').join("")||"Nenhuma postagem registrada.";
+ }catch(e){target.textContent=e.message;}
+}
+$("#postingRefresh").onclick=loadPostings;

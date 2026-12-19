@@ -103,7 +103,7 @@ test("login aceito abre dashboard e habilita navegação sem erro de JavaScript"
   assert.ok(calls.includes("/api/wl/login"));
   assert.match(element("#wlOperationalStatus").textContent,/Operação liberada/);
   tabs.find(v=>v.dataset.tab==="quotes").trigger("click");
-  assert.equal(element("#wlPageTitle").textContent,"Simular Frete");
+  assert.equal(element("#wlPageTitle").textContent,"Cotar e postar");
   tabs.find(v=>v.dataset.tab==="collections").trigger("click");
   assert.equal(element("#wlPageTitle").textContent,"Coletas");
 });
