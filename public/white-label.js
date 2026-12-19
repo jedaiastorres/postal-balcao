@@ -43,7 +43,6 @@ function applyBrand(brand){
     const luminance=0.2126*linear[0]+0.7152*linear[1]+0.0722*linear[2];
     document.documentElement.style.setProperty("--on-brand",luminance>0.20?"#20232d":"#ffffff");
   }
-  $("#welcomeSubtitle").textContent=(brand.baseCity||"")+" / "+(brand.baseState||"")+" · Rotas e gestão White Label";
   for(const [imgId,iconId] of [["brandLogo","brandIcon"],["loginBrandLogo","loginBrandIcon"]]){
     const img=$("#"+imgId),icon=$("#"+iconId);
     const hasLogo=Boolean(brand.logoUrl&&/^https:\/\/[^\s]+$/i.test(brand.logoUrl));
@@ -85,7 +84,6 @@ function showAuth(account,csrf,finance){
   $("#sidebarEmail").textContent=account.email||"—";
   $("#sidebarRole").textContent=account.role==="WL_MASTER"?"MASTER da transportadora":"Operador do ponto";
   $("#wlCustomerPortalLink").href="/wl/"+encodeURIComponent(code)+"/cliente";
-  $("#welcomeName").textContent="Painel "+(state.brand?.name||"White Label");
   $("#roleTag").textContent=account.role==="WL_MASTER"?"M":"O";
   $("#roleTag").title=account.role==="WL_MASTER"?"MASTER da transportadora":"Operador";
   $$(".master-only").forEach(element=>element.classList.toggle("hidden",account.role!=="WL_MASTER"));
@@ -94,20 +92,19 @@ function showAuth(account,csrf,finance){
   $("#walletStatus").textContent=finance?.walletConfigured
     ?"Carteira cadastrada pelo MASTER Postal. Confira a habilitação no painel."
     :"Carteira Asaas pendente. O MASTER Postal deve configurar e verificar a conta.";
-  activate(/[?&]payment=(success|cancel|expired)(&|$)/.test(location.search)?"fretes":"overview");
+  activate(/[?&]payment=(success|cancel|expired)(&|$)/.test(location.search)?"fretes":account.role==="WL_OPERATOR"?"quotes":"overview");
   loadRoutes();
   loadPoints().then(()=>{if(account.role==="WL_MASTER")loadUsers();loadCollections();loadClients();});
 }
 function activate(name){
+  if(state.account?.role!=="WL_MASTER"&&!["quotes","fretes","collections","clients"].includes(name))return;
   state.screen=name;
   $("#wlWelcome").classList.toggle("hidden",name!=="overview");
   clearTimeout(state.freightTimer);
   if(name==="fretes")void loadPostings();
-  if(["users","finance","points","network"].includes(name)){
-    if(state.account?.role!=="WL_MASTER")return;
-  }
-  const titles={overview:"Dashboard",points:"Unidades e Pontos",collections:"Coletas",clients:"Clientes Fixos",network:"Rede Integrada",tariffs:"Rotas e Preços",
-    quotes:"Simular Frete",fretes:"Meus Fretes",users:"Equipe",brand:"Minha Marca",finance:"Carteira e Repasses"};
+
+  const titles={overview:"Dashboard",points:"Unidades e Pontos",collections:"Coletas",clients:"Clientes",cash:"Meu Caixa",inventory:"Produtos & Estoque",referrals:"Indique & Ganhe",network:"Rede Integrada",tariffs:"Rotas e Preços",
+    quotes:"Simular Frete",fretes:"Meus Fretes",users:"Usuários do ponto",brand:"Minha Marca",finance:"Recebimentos Asaas"};
   $$(".tab").forEach(btn=>{
     const active=btn.dataset.tab===name;
     btn.classList.toggle("active",active);
@@ -125,6 +122,7 @@ function activate(name){
       else void state.networkPanel.refresh();
     }
   }
+  window.wlPanel?.(name);
   closeMobileMenu();
   window.scrollTo({top:0,behavior:"smooth"});
   errorText("");
@@ -186,6 +184,7 @@ function selectOptions(items,first,selected){
 }
 function refreshClientPointSelectors(){
   for(const [id,label] of [
+    ["analyticsStore","Todos os pontos"],["cashAnalyticsStore","Toda a rede"],["stockPoint","Unidade principal"],
     ["wlClientPoint","Cliente direto do MASTER White Label"],
     ["wlQuotePoint","Venda direta do MASTER White Label"],
     ["wlPointCommissionPoint","Selecione a unidade"]
@@ -214,7 +213,9 @@ function resetFixedClientForm(){
 }
 function renderClients(){
   const master=state.account?.role==="WL_MASTER";
-  $("#wlClientsList").innerHTML=state.clients.length?state.clients.map(c=>{
+  const query=$("#clientSearch").value.trim().toLowerCase();
+  const clients=state.clients.filter(c=>(c.name+" "+c.email).toLowerCase().includes(query));
+  $("#wlClientsList").innerHTML=clients.length?clients.map(c=>{
     const point=c.pointName||"Cliente direto";
     const commission=master?(c.pointId
       ?'<small>Comissão ponto: '+(c.pointCommissionOverride==null
@@ -262,7 +263,8 @@ $("#wlClientsList").addEventListener("click",async event=>{
     if(!c)return;
     for(const [input,key] of [["wlClientId","id"],["wlClientName","name"],
       ["wlClientDocument","document"],["wlClientPhone","phone"],["wlClientEmail","email"],
-      ["wlClientPoint","pointId"],["wlClientStreet","street"],["wlClientNumber","number"],
+      ["analyticsStore","Todos os pontos"],["cashAnalyticsStore","Toda a rede"],["stockPoint","Unidade principal"],
+    ["wlClientPoint","pointId"],["wlClientStreet","street"],["wlClientNumber","number"],
       ["wlClientNeighborhood","neighborhood"],["wlClientCep","cep"],["wlClientCity","city"],
       ["wlClientState","state"],["wlClientNotes","notes"]]){
       $("#"+input).value=c[key]||"";
@@ -636,14 +638,18 @@ function activateQuoteLogoFallbacks(){
   });
 }
 $("#quoteForm").addEventListener("input",()=>{
+  $("#wlTools").classList.add("hidden");
   state.quoteVersion=(state.quoteVersion||0)+1;
   $("#dimensionTotal").textContent=["Height","Width","Length"].reduce((n,key)=>n+Number($("#quote"+key).value),0)+" cm";
   $("#quoteResults").replaceChildren();
   $("#quoteComparisonStatus").textContent="";
 });
 $("#quoteForm").addEventListener("submit",async event=>{
+  event.preventDefault();
+  if(!window.wlFiscalReady?.())return;
+  $("#wlTools").classList.add("hidden");
   const version=state.quoteVersion;
-  event.preventDefault();errorText("");
+  errorText("");
   const button=event.currentTarget.querySelector('button[type="submit"]');
   button.disabled=true;
   state.lastOption=null;
@@ -694,6 +700,19 @@ $("#quoteForm").addEventListener("submit",async event=>{
             (own?'<small>Somente cotação</small>':'<button class="select-btn" type="button" data-posting="'+index+'">Selecionar</button>')+'</div>';
         }).join("")
       :'<div class="empty">Nenhuma opção disponível para os dados informados. Verifique as rotas e tente novamente.</div>';
+    $("#wlTools").classList.toggle("hidden",!options.length);
+    const cards=$$("#quoteResults .quote-option");
+    const order=()=>cards.map((card,i)=>({card,o:options[i]})).sort((a,b)=>
+       $("#quoteSort").value==="deadline"?(a.o.days||Infinity)-(b.o.days||Infinity):a.o.total-b.o.total);
+    $("#quoteSort").onchange=()=>order().forEach(({card})=>$("#quoteResults").append(card));
+    $("#quoteSort").onchange();
+    $("#shareQuoteBtn").onclick=async()=>{
+      const text=order().map(({o})=>[o.carrier,o.name,money(o.total),o.days?o.days+" dia(s)":"Prazo sob consulta"].join(" · ")).join("\n");
+      try{
+        if(navigator.share)await navigator.share({text});
+        else{await navigator.clipboard.writeText(text);alert("Comparação copiada.");}
+      }catch(e){if(e.name!=="AbortError")errorText("Não foi possível compartilhar a comparação.");}
+    };
     activateQuoteLogoFallbacks();
     $$("#quoteResults .price-reveal").forEach(bindCommission);
     $$("#quoteResults [data-posting]").forEach(btn=>btn.onclick=()=>editPosting(options[btn.dataset.posting],Object.fromEntries(params)));
@@ -771,34 +790,50 @@ function editPosting(option,args){
  if(state.lastOption===option&&editor.querySelector("form")){quoteView(false);return;}
  state.lastOption=option;
  const client=state.clients.find(c=>c.id===args.clientId);
- const party=(key,title,zip,person={})=>`<article class="card">
-   <h2>${title}</h2><p>CEP ${esc(cep(zip))} · Para alterar o CEP, volte à cotação.</p>
-   <div class="fields grid-form">${Object.entries({name:"Nome completo / Razão social",document:"CPF ou CNPJ",phone:"Telefone com DDD",city:"Cidade",
-     address:"Endereço",number:"Número",neighborhood:"Bairro",complement:"Complemento (opcional)"})
-   .map(([k,label])=>'<label>'+label+'<input name="'+key+'_'+k+'" value="'+esc(person[k]||"")+'" maxlength="120" '+(k==="complement"?"":"required")+'></label>').join("")}</div></article>`;
+ const party=(key,title,zip,person={})=>`<article class="form-panel">
+   <div class="form-panel-head"><span class="step-number">${title[0]}</span><div><h3>${title.slice(3)}</h3><p>CEP ${esc(cep(zip))} · Para alterar o CEP, volte à cotação.</p></div></div>
+   <div class="fields grid-form">${Object.entries({name:"Nome completo / Razão social",document:"CPF ou CNPJ",phone:"Telefone",email:"E-mail",number:"Número",address:"Logradouro",neighborhood:"Bairro",complement:"Complemento",city:"Cidade / UF"})
+   .map(([k,label])=>'<label>'+label+'<input name="'+key+'_'+k+'" value="'+esc(person[k]||"")+'" maxlength="120" '+(["complement","email"].includes(k)?"":"required")+'></label>').join("")}</div></article>`;
  const blocked=Number(args.declaredValue)<=0?"Volte à cotação e informe o valor declarado.":!state.brand?.postingPix?
    "O MASTER Postal precisa validar a carteira e liberar o PIX para esta empresa.":"Pagamento indisponível para esta oferta. Refaça a cotação.";
- editor.innerHTML=`<div class="intro"><div><div class="eyebrow">NOVA POSTAGEM</div><h1>Dados da encomenda</h1>
+ editor.innerHTML=`<div class="shipment-head"><div><div class="eyebrow">NOVA POSTAGEM</div><h1>Dados da encomenda</h1>
    <p>${esc(option.carrier)} · ${esc(option.name)} · ${option.days?esc(option.days)+" dias":"Prazo sob consulta"}</p></div>
    <button type="button" class="ghost" data-back>← Voltar à cotação</button></div>
-   <div class="card wl-summary"><div>Frete<strong>${money(option.total)}</strong></div>
-   <div>Caixa<strong>${Number(args.weight)/1000} kg · ${args.length} × ${args.width} × ${args.height} cm</strong></div>
-   <div>Valor declarado<strong>${money(args.declaredValue)}</strong></div></div>
+   <div class="shipment-selected-bar"><div><span>Transportadora</span><strong>${esc(option.carrier)}</strong></div><div><span>Serviço</span><strong>${esc(option.name)}</strong></div><div><span>Prazo</span><strong>${option.days?esc(option.days)+" dias":"Sob consulta"}</strong></div><div><span>Total do cliente</span><strong>${p?money(p.total):"A confirmar"}</strong></div></div>
    ${p?"":'<p class="card" role="status">'+esc(blocked)+'</p>'}
-   <form><div class="wl-parties">${party("sender","1. Remetente",args.origin,client?{...client,address:client.street}:{})}
+   <form class="shipment-form"><div class="shipment-grid">${party("sender","1. Remetente",args.origin,client?{...client,address:client.street}:{})}
    ${party("recipient","2. Destinatário",args.destination)}</div>
-   <article class="card"><h2>3. Conteúdo e documento</h2>
+   <article class="form-panel"><div class="form-panel-head"><span class="step-number">3</span><div><h3>Conteúdo e documento</h3><p>1 caixa · ${Number(args.weight)/1000} kg · ${args.length} × ${args.width} × ${args.height} cm · Valor declarado ${money(args.declaredValue)}</p></div></div>
    <label><input type="radio" name="doc" value="declaration" checked> Declaração de conteúdo</label>
    <label><input type="radio" name="doc" value="invoice"> Nota fiscal</label>
    <div class="fields hidden" data-invoice><label>Chave da NF-e<input name="invoice" pattern="[0-9]{44}" maxlength="44" inputmode="numeric" required disabled></label></div>
    <div data-declaration><div data-items></div>
    <div class="section-head"><button type="button" class="ghost" data-add>+ Adicionar item</button><strong data-sum></strong></div></div></article>
-   <article class="card"><h2>4. Receber pagamento</h2>
-   <p>${p?"Frete "+money(option.total)+" + tarifa PIX "+money(p.fee)+" · Total do cliente <strong>"+money(p.total)+"</strong>. A etiqueta será solicitada após o Asaas confirmar o pagamento.":esc(blocked)}</p>
-   <button class="primary" type="submit" ${p?"":"disabled"}>Receber via PIX${p?" · "+money(p.total):""}</button>
-   <p role="alert"></p></article></form>`;
+   <article class="review-panel">
+     <div><div class="eyebrow">CONFERÊNCIA E PAGAMENTO</div><h3>Antes de gerar a postagem</h3>
+       <p>Confira os valores e os dados da encomenda. Após a confirmação do PIX, a emissão será solicitada automaticamente.</p></div>
+     <div class="review-payment"><label>Forma de pagamento*<select required><option value="PIX">PIX</option></select></label>
+       <div class="payment-breakdown"><div><span>Frete</span><strong>${money(option.total)}</strong></div>
+       <div><span>Taxa de pagamento</span><strong>${p?money(p.fee):"—"}</strong></div>
+       <div class="payment-total"><span>Total a cobrar</span><strong>${p?money(p.total):"A confirmar"}</strong></div></div>
+     </div>
+     <div class="review-actions"><button class="ghost" type="button" data-preview>Prévia do comprovante</button>
+       <button class="primary" type="submit" ${p?"":"disabled"}>Continuar para pagamento</button>
+       <small>Pagamento e etiqueta são etapas separadas.</small><p role="alert"></p></div>
+   </article></form><dialog data-proof><h3>Prévia do comprovante</h3><p>Sem valor de pagamento ou postagem</p><pre></pre><button type="button" class="ghost">Fechar</button></dialog>`;
  quoteView(false);
  const form=editor.querySelector("form");
+ const proof=editor.querySelector("[data-proof]");
+ proof.querySelector("button").onclick=()=>proof.close();
+ form.querySelector("[data-preview]").onclick=()=>{
+   const data=new FormData(form);
+   proof.querySelector("pre").textContent=[state.brand.name,option.carrier+" · "+option.name,
+     "Remetente: "+(data.get("sender_name")||"—")+" · "+cep(args.origin),
+     "Destinatário: "+(data.get("recipient_name")||"—")+" · "+cep(args.destination),
+     data.get("invoice")||"Declaração de conteúdo","Valor declarado: "+money(args.declaredValue),
+     "Frete: "+money(option.total),p?"Taxa PIX: "+money(p.fee):"",p?"Total: "+money(p.total):blocked].join("\n");
+   proof.showModal();
+ };
  const box=form.querySelector("[data-items]");
  const sum=()=>[...box.children].reduce((n,row)=>n+Number(row.querySelector('[name=quantity]').value)*Math.round(Number(row.querySelector('[name=value]').value)*100),0);
  const update=()=>{
@@ -826,6 +861,7 @@ function editPosting(option,args){
    form.querySelector("[data-declaration]").classList.toggle("hidden",invoice);
    box.querySelectorAll("input").forEach(i=>i.disabled=invoice);
  };
+ window.wlFillDocument?.(form,add);
  const back=editor.querySelector("[data-back]");
  back.onclick=()=>{quoteView(true);$("#quoteResults").scrollIntoView();};
  form.onsubmit=async e=>{
@@ -854,12 +890,14 @@ function editPosting(option,args){
 function resetFrete(){
  state.lastOption=null;
  $("#quoteForm").reset();
+ window.wlClearDocument?.();
+ $("#wlTools").classList.add("hidden");
  $("#postingEditor").replaceChildren();
  $("#quoteComparisonStatus").textContent="";
  $("#quoteResults").replaceChildren();
  $("#dimensionTotal").textContent="45 cm";
  $("#freteSearch").value=$("#freteFilter").value="";
- state.freightPage=0;
+ state.scan="";state.freightPage=0;
  quoteView(true);
 }
 const freightLabels={CREATING:"Preparando PIX",WAITING:"Aguardando PIX",VERIFY:"Conferindo recebimento",SENDING:"Pago · em emissão",
@@ -872,24 +910,30 @@ function renderFretes(){
    (!filter||filter===r.status||(filter==="processing"&&processing.includes(r.status))||(filter==="closed"&&["CANCELED","EXPIRED"].includes(r.status)))&&
    [r.id,r.tracking,r.recipient,r.service].join(" ").toLowerCase().includes(query));
  const page=state.freightPage||0;
+ $("#ordersPendingCount").textContent=rows.filter(r=>r.status==="WAITING").length;
+ $("#ordersReadyCount").textContent=rows.filter(r=>r.label).length;
+ $("#ordersCommissionTotal").textContent=money(rows.reduce((n,r)=>n+Number(r.commission||0),0));
  $("#prevFrete").disabled=!page;
  $("#nextFrete").disabled=state.freights?.length!==50;
  $("#freteInfo").textContent="Página "+(page+1)+" · "+rows.length+" frete(s) · "+(state.freights||[]).filter(r=>r.status==="WAITING").length+" PIX pendente(s)";
  const link=(url,label,cls="ghost")=>url?'<a class="'+cls+'" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+label+'</a>':"";
- $("#postingHistory").innerHTML=rows.map(r=>`<article class="wl-freight ${state.currentFrete===r.id?"wl-current":""}">
-   <div class="section-head"><strong>${esc(r.service)} · ${esc(r.product)}</strong><strong>${money(r.total)}</strong></div>
-   <p>#${esc(r.id.slice(0,8))} · ${esc(new Date(r.created_at).toLocaleString("pt-BR"))} · ${esc(r.recipient)} · CEP ${esc(cep(r.destination))}</p>
-   <b>${esc(freightLabels[r.status]||r.status)}</b> ${esc(r.tracking||"")}
-   ${r.status==="WAITING"?"<p>Após o pagamento, aguarde a confirmação automática nesta tela.</p>":""}
+ $("#postingHistory").innerHTML=rows.map(r=>`<article class="order-card ${state.currentFrete===r.id?"wl-current":""}">
+   <div class="order-top"><div><div class="order-id">#${esc(r.id.slice(0,8).toUpperCase())} · ${esc(new Date(r.created_at).toLocaleString("pt-BR"))}</div>
+   <h3>${esc(r.service)} <span>${esc(r.product)}</span></h3><p>${esc(r.recipient)} · ${esc(cep(r.origin))} → ${esc(cep(r.destination))}</p></div>
+   <span class="order-status">${esc(freightLabels[r.status]||r.status)}</span></div>
+   <div class="order-metrics"><div><span>Total cliente</span><strong>${money(r.total)}</strong></div>
+   ${state.account.role==="WL_MASTER"?'<div><span>Sua receita</span><strong>'+money(r.commission)+'</strong></div>':'<div><span>Prazo</span><strong>'+esc(r.days||"—")+'</strong></div>'}
+   <div><span>Pagamento</span><strong>PIX</strong></div><div><span>Rastreio</span><strong>${esc(r.tracking||"—")}</strong></div></div>
    ${r.status==="CART"?"<p>"+(r.provider_paid===true?"Postagem paga. Aguardando a etiqueta.":r.provider_paid===false?"Pagamento da postagem pendente. Não cobre o cliente novamente.":"Confirmando a postagem com a transportadora. Não repita o pagamento.")+"</p>":""}
-   <div class="wl-actions">${link(r.url,"Abrir PIX no Asaas","primary")}${link(r.receipt,"Imprimir recibo · 80 mm")}${link(r.label,"Imprimir etiqueta")}${link(r.declaration,"Imprimir declaração de conteúdo")}</div>
+   <div class="order-bottom"><span>${r.status==="WAITING"?"Após o pagamento, aguarde a confirmação automática nesta tela.":esc(freightLabels[r.status]||r.status)}</span>
+   <div class="order-actions wl-actions">${link(r.url,"Abrir PIX no Asaas","primary")}${link(r.receipt,"Imprimir comprovante 80 mm")}${link(r.label,"Imprimir etiqueta")}${link(r.declaration,"Imprimir declaração de conteúdo")}</div></div>
    ${r.invoice?"<small>Envio com NF-e</small>":r.label&&!r.declaration?"<small>Declaração ainda não disponibilizada pela transportadora.</small>":""}</article>`).join("")||'<div class="empty">Nenhum frete encontrado nesta página.</div>';
 }
 async function loadPostings(){
  clearTimeout(state.freightTimer);
  const version=state.freightVersion=(state.freightVersion||0)+1;
  try{
-   const rows=await api("/api/wl/postings?page="+(state.freightPage||0));
+   const rows=await api("/api/wl/postings?page="+(state.freightPage||0)+(state.scan?"&scan="+encodeURIComponent(state.scan):""));
    if(version!==state.freightVersion||state.screen!=="fretes")return;
    state.freights=rows;
    renderFretes();
@@ -902,7 +946,6 @@ document.addEventListener("visibilitychange",()=>{
  if(state.screen==="fretes"&&!document.hidden)void loadPostings();
 });
 $("#freteSearch").oninput=$("#freteFilter").onchange=renderFretes;
-$("#viewFretes").onclick=()=>activate("fretes");
 $("#newFrete").onclick=()=>{if(!state.submittingPosting){resetFrete();activate("quotes");}};
 $("#prevFrete").onclick=()=>{state.freightPage=Math.max(0,(state.freightPage||0)-1);loadPostings();};
 $("#nextFrete").onclick=()=>{state.freightPage=(state.freightPage||0)+1;loadPostings();};

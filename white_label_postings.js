@@ -179,7 +179,7 @@ function create({pool,asaas,ready,quote,provider,parseCart,readLabel,refreshCart
            if(row.status==="CART")await saveCart(row.id,result,"CART",row.cart_id);
            else if(!result.data?.error){
              const raw=result.data?.data||result.data;
-   const cart=expected&&refreshCart?await refreshCart(raw,expected):parseCart(raw);
+             const cart=refreshCart?await refreshCart(raw,row.cart_id):parseCart(raw);
              if(String(cart.cartId)===row.cart_id&&https(cart.declarationUrl))
                await pool.query("UPDATE wl_postings SET declaration_url=$2 WHERE id=$1 AND status='ISSUED'",[row.id,cart.declarationUrl]);
            }
@@ -190,17 +190,19 @@ function create({pool,asaas,ready,quote,provider,parseCart,readLabel,refreshCart
  }
  const scope=wl=>[wl.carrier.id,wl.account.role==="WL_MASTER",wl.account.point_id||null];
  const scoped="carrier_id=$1 AND ($2::boolean OR point_id=$3)";
- async function list(wl,page=0){
+ async function list(wl,page=0,scan=""){
    const {rows}=await pool.query(`SELECT id,status,created_at,provider_paid,snapshot->>'total' AS total,
      snapshot->'allocation'->>'carrier' AS service,snapshot->'allocation'->>'name' AS product,
+     snapshot->'args'->>'origin' AS origin,snapshot->'allocation'->>'days' AS days,
      snapshot->'recipient'->>'name' AS recipient,snapshot->'args'->>'destination' AS destination,tracking,
+     CASE WHEN $2::boolean AND paid_at IS NOT NULL AND payment_id IS NOT NULL THEN snapshot->'allocation'->>'masterShare' END AS commission,
      (paid_at IS NOT NULL AND payment_id IS NOT NULL) AS receipt,
      (status='ISSUED' AND label IS NOT NULL) AS label,
      (snapshot->>'invoice' IS NOT NULL) AS invoice,
      (status='ISSUED' AND declaration_url IS NOT NULL AND snapshot->>'invoice' IS NULL) AS declaration,
      CASE WHEN status='WAITING' AND EXISTS(SELECT 1 FROM white_label_carriers WHERE id=$1 AND posting_pix AND operational_enabled) THEN checkout_url END AS url
-     FROM wl_postings WHERE ${scoped} ORDER BY created_at DESC,id DESC LIMIT 50 OFFSET $4`,
-     [...scope(wl),page*50]);
+     FROM wl_postings WHERE ${scoped} AND ($5='' OR lower(tracking)=lower($5) OR lower(id::text)=lower($5) OR left(id::text,8)=lower($5)) ORDER BY created_at DESC,id DESC LIMIT 50 OFFSET $4`,
+     [...scope(wl),page*50,scan]);
    return rows.map(r=>{
      for(const kind of ["receipt","label","declaration"])r[kind]=r[kind]?"/api/wl/postings/"+r.id+"/"+kind:null;
      return r;
@@ -287,7 +289,7 @@ function create({pool,asaas,ready,quote,provider,parseCart,readLabel,refreshCart
    app.get("/api/wl/postings",authenticate,password,handle(req=>{
      const page=Number(req.query.page||0);
      if(!Number.isInteger(page)||page<0||page>1000000)fail("Página inválida.",400);
-     return list(req.wl,page);
+     return list(req.wl,page,String(req.query.scan||"").trim().slice(0,100));
    }));
    app.post("/api/wl/postings",authenticate,password,requireOperational,handle(req=>checkout(req.wl,req.body)));
    app.get("/api/admin/white-label-carriers/:id/wallet-check",requireAuth,requireRole("ADMIN"),handle(async req=>{

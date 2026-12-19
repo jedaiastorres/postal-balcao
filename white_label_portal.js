@@ -87,6 +87,7 @@ function register({app,db,requireAuth,requireRole,signSession,verifySession,
   }
 
 
+  require("./white_label_panel").register({app,pool,authenticate,wlMaster,password:blockNewUsersUntilPasswordChanged,operational:activation.requireOperational,safeError,lookupFiscalDocument});
   wlPostings?.register({app,authenticate,password:blockNewUsersUntilPasswordChanged,requireAuth,requireRole,safeError});
   // Clientes cadastrados entram no portal com marca própria e sessão separada
   // dos operadores e do MASTER. A conta não usa cookie nem API da Postal.
