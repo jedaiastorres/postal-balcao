@@ -104,10 +104,10 @@ function install({app,pool,prefix,auth,resolve}){
    const plan=await finance.forOrder(pool,owner.key,req.params.id,fee);
    if(plan.netCents>=plan.transfersCents){
      const received={id:"demo-2",type:"PAYMENT_RECEIVED",orderId:plan.orderId,
-       amountCents:plan.grossCents,netCents:plan.netCents};
+       amountCents:plan.customerTotalCents,netCents:plan.netCents};
      plan.rehearsal=finance.rehearse(plan,[
        {id:"demo-1",type:"PAYMENT_CONFIRMED",orderId:plan.orderId},received,received,
-       {id:"demo-3",type:"PAYMENT_REFUNDED",orderId:plan.orderId,amountCents:plan.grossCents}
+       {id:"demo-3",type:"PAYMENT_REFUNDED",orderId:plan.orderId,amountCents:plan.customerTotalCents}
      ]);
    }
    return plan;

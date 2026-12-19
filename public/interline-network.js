@@ -153,10 +153,10 @@ function mount(root,{prefix,request}){
     try{
       const p=await api("/orders/"+encodeURIComponent(btn.dataset.preview)+"/finance-preview");
       host.innerHTML='<p><strong>Simulação PIX · Cobrança central pela Postal</strong></p>'+
-       '<p>Venda '+brl(p.grossCents)+' · Tarifa PIX estimada '+brl(p.feeCents)+' · Líquido '+brl(p.netCents)+'</p>'+
+       '<p>Frete '+brl(p.grossCents)+' + tarifa PIX estimada '+brl(p.feeCents)+'</p><p><strong>Total do cliente '+brl(p.customerTotalCents)+'</strong> · Líquido para divisão '+brl(p.netCents)+'</p>'+
        p.beneficiaries.map(x=>'<p>'+esc(x.name)+(x.issuer?" (retido na Postal)":" (repasse)")+(x.seller?" · vendedor":"")+' · '+brl(x.amountCents)+'</p>').join("")+
        '<p>Total de repasses '+brl(p.transfersCents)+' · Retido na Postal '+brl(p.postalRetainedCents)+'</p>'+
-       '<p>Margem do vendedor após tarifa '+brl(p.marginAfterFeeCents)+'. A tarifa estimada sai da margem do vendedor. Nenhuma cobrança ou transferência é feita.</p>'+
+       '<p>Margem do vendedor '+brl(p.marginAfterFeeCents)+'. A tarifa é somada ao frete uma única vez e não entra no cálculo das comissões. Nenhuma cobrança ou transferência é feita.</p>'+
        p.warnings.map(w=>'<p class="interline-warning">'+esc(w)+'</p>').join("")+
        (p.rehearsal?'<small>Cenário fictício com confirmação, recebimento, evento duplicado ignorado e estorno integral. Nenhuma carteira foi validada.</small>':"");
     }catch(error){host.textContent=error.message;}

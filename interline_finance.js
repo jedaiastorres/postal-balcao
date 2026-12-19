@@ -37,19 +37,19 @@ function preview(order,feeCents){
  }
  if(total!==gross||!["SELLER_MARGIN","POSTAL_FEE","COLLECTION","DELIVERY"].every(k=>purposes.has(k)))
    throw conflict("Rateio incompleto ou divergente do preço contratado.");
- // Postal issues the checkout. Only the seller's commercial margin bears the estimated fee.
+ // Postal issues the checkout. Add the PIX fee once, outside the frozen freight allocations.
  const seller=amounts.get(order.seller_key);
- if(!seller||fee>Number(order.seller_margin_cents))throw conflict("A tarifa supera a margem comercial do vendedor.");
- seller.amountCents-=fee;
+ if(!seller)throw conflict("Vendedor sem parcela no rateio.");
+ const customerTotalCents=cents(gross+fee);
  const beneficiaries=[...amounts.values()];
  const transfers=beneficiaries.filter(x=>!x.issuer).reduce((sum,x)=>sum+x.amountCents,0);
- const net=gross-fee;
+ const net=customerTotalCents-fee;
  const retained=amounts.get("POSTAL")?.amountCents||0;
  if(net<transfers||net-transfers!==retained)throw conflict("Rateio divergente do líquido disponível.");
  return {simulation:true,charging:false,settlementsEnabled:false,orderId:order.id,
    checkoutAccountOwner:"POSTAL",postalRetainedCents:retained,
-   grossCents:gross,feeCents:fee,netCents:net,transfersCents:transfers,
-   sellerNetCents:seller.amountCents,marginAfterFeeCents:Number(order.seller_margin_cents)-fee,
+   grossCents:gross,customerTotalCents,feePayer:"CUSTOMER",feeCents:fee,netCents:net,transfersCents:transfers,
+   sellerNetCents:seller.amountCents,marginAfterFeeCents:Number(order.seller_margin_cents),
    postalCommissionCents:Number(order.postal_commission_cents),beneficiaries,warnings:[...new Set(warnings)]};
 }
 // Internal only. Do not expose wallet IDs in the preview or send this draft to Asaas.
@@ -61,7 +61,7 @@ function splitDraft(order,fee,issuerWalletId){
  for(const e of order.entries){
    if(e.key==="POSTAL"||!e.amount)continue;
    const walletId=String(e.wallet||"").trim().toLowerCase();
-   const amount=e.amount-(e.purpose==="SELLER_MARGIN"?fee:0);
+   const amount=e.amount;
    const item=grouped.get(e.key)||{walletId,fixedCents:0};
    if(item.walletId!==walletId)throw conflict("Carteiras divergentes para a mesma empresa.");
    item.fixedCents+=amount;
@@ -70,7 +70,7 @@ function splitDraft(order,fee,issuerWalletId){
  const splits=[...grouped.values()].filter(x=>x.fixedCents>0);
  const checked=verifySplitPlan({issuerWalletId:issuer,splits,netAvailableCents:plan.netCents});
  if(checked.issuerRemainderCents!==plan.postalRetainedCents)throw conflict("Saldo Postal divergente.");
- return {simulation:true,charging:false,splits:splits.map(x=>({walletId:x.walletId,fixedValue:x.fixedCents/100}))};
+ return {simulation:true,charging:false,customerTotalCents:plan.customerTotalCents,splits:splits.map(x=>({walletId:x.walletId,fixedValue:x.fixedCents/100}))};
 }
 async function forOrder(pool,key,id,fee){
  const {rows}=await pool.query(`SELECT o.id,o.seller_key,o.status,o.payment_status,o.gross_cents,
@@ -101,13 +101,13 @@ function rehearse(plan,events){
    seen.set(event.id,signature);
    if(event.type==="PAYMENT_CONFIRMED"&&state==="PENDING")state="CONFIRMED";
    else if(event.type==="PAYMENT_RECEIVED"&&["PENDING","CONFIRMED"].includes(state)){
-     if(event.amountCents!==plan.grossCents||event.netCents!==plan.netCents)throw conflict("Valor recebido divergente.");
+     if(event.amountCents!==plan.customerTotalCents||event.netCents!==plan.netCents)throw conflict("Valor recebido divergente.");
      state="RECEIVED";
    }else if(["PAYMENT_REFUNDED","PAYMENT_PARTIALLY_REFUNDED"].includes(event.type)&&["RECEIVED","PARTIAL"].includes(state)){
      refunded+=cents(event.amountCents);
-     if(!event.amountCents||refunded>plan.grossCents||(event.type==="PAYMENT_REFUNDED")!==(refunded===plan.grossCents))
+     if(!event.amountCents||refunded>plan.customerTotalCents||(event.type==="PAYMENT_REFUNDED")!==(refunded===plan.customerTotalCents))
        throw conflict("Estorno divergente.");
-     state=refunded===plan.grossCents?"REFUNDED":"PARTIAL";
+     state=refunded===plan.customerTotalCents?"REFUNDED":"PARTIAL";
    }else if(event.type==="PAYMENT_CHARGEBACK_REQUESTED"&&["RECEIVED","PARTIAL"].includes(state))state="DISPUTED";
    else throw conflict("Evento fora de sequência.");
    return {state,refunded,duplicate:false};

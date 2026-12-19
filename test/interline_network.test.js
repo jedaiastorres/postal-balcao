@@ -152,10 +152,10 @@ test("testa inserções, aceitações e bloqueio de operação usando PostgreSQL
    await database.query("UPDATE white_label_carriers SET asaas_wallet_id='confidential-demo'");
    const plan=await finance.forOrder(pool,wlA,created.id,199);
    assert.equal(plan.beneficiaries.length,3);
-   assert.equal(plan.transfersCents,7301);
+   assert.equal(plan.transfersCents,7500);
    assert.equal(plan.postalRetainedCents,4500);
-   assert.equal(plan.sellerNetCents,4801);
-   assert.equal(plan.marginAfterFeeCents,3301);
+   assert.equal(plan.sellerNetCents,5000);
+   assert.equal(plan.marginAfterFeeCents,3500);
    assert.ok(plan.warnings.some(x=>x.includes("repetida")));
    assert.ok(!JSON.stringify(plan).includes("confidential-demo"));
    assert.deepEqual(await finance.forOrder(pool,"POSTAL",created.id,199),plan);
