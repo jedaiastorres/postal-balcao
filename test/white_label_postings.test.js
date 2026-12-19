@@ -80,6 +80,10 @@ for(const webhook of [true,false])test("carteira por CNPJ, isolamento, PIX, dupl
  await assert.rejects(system.documentFor(wl,first.id,"label"),{status:404});
  await pool.query("UPDATE wl_postings SET updated_at=now()-interval '3 minutes'");
  await system.worker();assert.equal(gets,1);assert.equal(await status(),"ISSUED");
+ await pool.query("UPDATE wl_postings SET declaration_url=NULL,updated_at=now()-interval '10 minutes' WHERE id=$1",[first.id]);
+ await system.worker();
+ assert.equal((await system.list(wl,0,"track")).length,1);
+ assert.equal((await system.list({...wl,carrier:{id:id()}},0,"TRACK")).length,0);
  const listed=(await system.list(wl))[0];
  for(const kind of ["receipt","label","declaration"]){
    assert.equal(listed[kind],"/api/wl/postings/"+first.id+"/"+kind);

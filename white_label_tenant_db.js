@@ -74,6 +74,7 @@ async function init(pool) {
   await wlCustomerDb.init(pool);
   await interlineDb.init(pool);
   await require("./white_label_postings").init(pool);
+  await require("./white_label_panel").init(pool);
 }
 const carrierByCode=async(pool,code)=>{
   const {rows}=await pool.query("SELECT * FROM white_label_carriers WHERE code=$1 LIMIT 1",[code]);

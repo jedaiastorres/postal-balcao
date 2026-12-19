@@ -7,11 +7,13 @@
   <title>Portal de Transportadora · White Label</title>
   <meta name="theme-color" content="#d7083b">
   <link rel="stylesheet" href="/styles.css?v=1.19.0">
-  <link rel="stylesheet" href="/white-label.css?v=1.7.1">
+  <link rel="stylesheet" href="/white-label.css?v=2.0.0">
   <link rel="stylesheet" href="/interline-network.css?v=1.0.0">
   <script defer src="/branding.js"></script>
   <script defer src="/interline-network.js?v=1.1.0"></script>
-  <script defer src="/white-label.js?v=1.9.2"></script>
+  <script defer src="/fiscal_document.js?v=1.17.0"></script>
+  <script defer src="/white-label.js?v=2.0.0"></script>
+  <script defer src="/wl-panel.js?v=1.0.0"></script>
 </head>
 <body>
   <div id="errorPanel" role="alert" aria-live="assertive" class="alert hidden"></div>
@@ -43,17 +45,30 @@
         <div class="brand-label"><span class="page-kicker">TRANSPORTADORA</span><strong id="brandTitle">White Label</strong></div>
       </div>
       <div class="nav-section">LOGÍSTICA</div>
-      <nav class="sidebar-group" aria-label="Operação"><button class="tab nav-item active" data-tab="overview" type="button"><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span>Dashboard</button><button class="tab nav-item" data-tab="quotes" type="button"><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="m13 2-9 12h7l-1 8 10-13h-7z"/></svg></span>Simular Frete</button><button class="tab nav-item" data-tab="fretes" type="button"><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5"/></svg></span>Meus Fretes</button><button class="tab nav-item" data-tab="collections" type="button"><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="3" y="6" width="12" height="12" rx="2"/><path d="M15 10h4l3 4v4h-7M3 10h5"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg></span>Coletas</button><button class="tab nav-item" data-tab="tariffs" type="button"><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="m3 12 8-8 10 10-8 8-10-10z"/><circle cx="8" cy="9" r="1"/></svg></span>Rotas e Preços</button><button class="tab nav-item master-only" data-tab="network" type="button"><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="7" r="3"/><circle cx="19" cy="7" r="3"/><circle cx="12" cy="19" r="3"/><path d="M7 9l4 7m6-7-4 7M8 7h8"/></svg></span>Rede Integrada</button><button class="tab nav-item master-only" data-tab="points" type="button"><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M3 6h11v12H3zM14 10h4l3 4v4h-7M3 10h6"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg></span>Unidades e Pontos</button></nav>
-      <div class="nav-section">FINANCEIRO</div>
-      <nav class="sidebar-group" aria-label="Finanças"><button class="tab nav-item master-only" data-tab="finance" type="button"><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="12" cy="12" r="3"/></svg></span>Carteira e Repasses</button></nav>
-      <div class="nav-section">ADMINISTRAÇÃO</div>
-      <nav class="sidebar-group" aria-label="Administração"><button class="tab nav-item" data-tab="clients" type="button"><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M21 21v-3a6 6 0 0 0-4-5"/></svg></span>Clientes Fixos</button><button class="tab nav-item master-only" data-tab="users" type="button"><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M21 21v-3a6 6 0 0 0-4-5"/></svg></span>Equipe</button><button class="tab nav-item" data-tab="brand" type="button"><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M12 3 3 9v12h18V9L12 3Z"/><path d="M9 21v-9h6v9"/><path d="M3 9h18"/></svg></span>Minha Marca</button></nav>
+<nav class="sidebar-group" aria-label="Operação">
+<button class="tab nav-item master-only" type="button" data-tab="overview"><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span> Dashboard</button>
+<button class="tab nav-item" type="button" data-tab="quotes"><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="m13 2-9 12h7l-1 8 10-13h-7z"/></svg></span> Simular Frete</button>
+<button class="tab nav-item" type="button" data-tab="fretes"><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="m3 7 9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5"/></svg></span> Meus Fretes</button>
+<button class="tab nav-item" type="button" data-tab="collections"><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M3 6h11v12H3zM14 10h4l3 4v4h-7M3 10h6"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg></span> Coletas</button>
+</nav><div class="nav-section">FINANCEIRO</div><nav class="sidebar-group" aria-label="Finanças">
+<button class="tab nav-item master-only" type="button" data-tab="cash"><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M6 12h.01M18 12h.01"/></svg></span> Meu Caixa</button>
+<button class="tab nav-item master-only" type="button" data-tab="finance"><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4"/></svg></span> Recebimentos Asaas</button>
+<button class="tab nav-item master-only" type="button" data-tab="users"><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M21 21v-3a6 6 0 0 0-4-5"/></svg></span> Usuários do ponto</button>
+<button class="tab nav-item master-only" type="button" data-tab="inventory"><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 10h18M9 4v6M15 4v6M8 15h8"/></svg></span> Produtos & Estoque</button>
+<button class="tab nav-item" type="button" data-tab="clients"><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg></span> Clientes</button>
+<button class="tab nav-item master-only" type="button" data-tab="referrals"><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v9h14v-9M12 8v13"/><path d="M12 8H8a3 3 0 1 1 3-3l1 3Zm0 0h4a3 3 0 1 0-3-3l-1 3Z"/></svg></span> Indique & Ganhe</button>
+</nav><div class="nav-section master-only">ADMINISTRAÇÃO</div><nav class="sidebar-group master-only" aria-label="Administração">
+<button class="tab nav-item master-only" data-tab="network" type="button"><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="7" r="3"/><circle cx="19" cy="7" r="3"/><circle cx="12" cy="19" r="3"/><path d="M7 9l4 7m6-7-4 7M8 7h8"/></svg></span>Rede Integrada</button>
+<button class="tab nav-item master-only" data-tab="points" type="button"><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M3 6h11v12H3zM14 10h4l3 4v4h-7M3 10h6"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg></span>Unidades e Pontos</button>
+<button class="tab nav-item" data-tab="tariffs" type="button"><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="m3 12 8-8 10 10-8 8-10-10z"/><circle cx="8" cy="9" r="1"/></svg></span>Rotas e Preços</button>
+<button class="tab nav-item" data-tab="brand" type="button"><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M12 3 3 9v12h18V9L12 3Z"/><path d="M9 21v-9h6v9"/><path d="M3 9h18"/></svg></span>Minha Marca</button>
+</nav>
       <div class="sidebar-foot">
         <div class="partner-mini">
           <strong id="sidebarRole">Transportadora parceira</strong>
           <span id="sidebarEmail">Acesso individual</span>
         </div>
-        <button id="logoutBtn" class="ghost full" type="button">Sair da conta</button>
+        <button class="ghost full" id="changePasswordBtn" type="button">Alterar minha senha</button><button id="logoutBtn" class="ghost full" type="button">Sair</button>
       </div>
     </aside>
     <div id="wlBackdrop" class="wl-backdrop hidden" aria-hidden="true"></div>
@@ -64,9 +79,6 @@
         <div class="status-wrap"><span class="status-badge wl-status"><span class="dot"></span><span id="wlOperationalStatus">Configuração e cotações</span></span><span id="roleTag" class="avatar" title="Perfil de acesso">WL</span></div>
       </header>
       <main class="view wl-content">
-        <div class="intro" id="wlWelcome">
-          <div><span class="eyebrow">SISTEMA PERSONALIZADO</span><h1 id="welcomeName">Painel da transportadora</h1><p id="welcomeSubtitle">Rotas, tarifas e usuários com identidade própria.</p></div>
-        </div>
       <section id="passwordPanel" class="card password-panel hidden">
         <h2>Proteja seu primeiro acesso</h2>
         <p>Troque a senha temporária antes de cadastrar rotas ou colaboradores.</p>
@@ -77,15 +89,91 @@
         </form>
       </section>
       <section class="tab-panel" data-panel="overview">
+        <div class="hero" id="wlWelcome">
+          <div>
+            <div class="eyebrow">BALCÃO PARCEIRO</div>
+            <h1 id="welcomeName">Sua operação, sempre em movimento.</h1>
+            <p id="welcomeSubtitle">Cote, envie e acompanhe seus resultados. Tudo o que seu balcão precisa, em um só lugar.</p>
+          </div>
+          <button class="primary" data-go="quote">+ Nova cotação</button>
+        </div>
+        <section id="dashboardAnalytics" class="analytics-section">
+          <div class="analytics-toolbar panel">
+            <div class="analytics-toolbar-head">
+              <div><span class="eyebrow">GESTÃO</span><h3>Desempenho comercial e operacional</h3></div>
+              <button id="refreshAnalyticsBtn" class="ghost" type="button">Atualizar indicadores</button>
+            </div>
+            <div class="analytics-filters">
+              <label>Período
+                <select id="analyticsPeriod">
+                  <option value="today">Hoje</option>
+                  <option value="7d">Últimos 7 dias</option>
+                  <option value="30d" selected>Últimos 30 dias</option>
+                  <option value="90d">Últimos 90 dias</option>
+                  <option value="month">Mês atual</option>
+                  <option value="year">Ano atual</option>
+                  <option value="custom">Personalizado</option>
+                </select>
+              </label>
+              <label class="analytics-custom-date hidden">De<input id="analyticsFrom" type="date" /></label>
+              <label class="analytics-custom-date hidden">Até<input id="analyticsTo" type="date" /></label>
+              <label class="analytics-global-filter">Ponto<select id="analyticsStore"><option value="">Todos os pontos</option></select></label>
+              <label>Transportadora<select id="analyticsCarrier"><option value="">Todas</option></select></label>
+              <label>Serviço<select id="analyticsService"><option value="">Todos</option></select></label>
+              <label>Pagamento<select id="analyticsPayment"><option value="">Todos</option><option value="PIX">PIX</option></select></label>
+            </div>
+          </div>
+
+          <div class="analytics-kpis">
+            <article class="metric-card"><span>Faturamento</span><strong id="analyticsGross">R$ 0,00</strong><small>Vendas pagas no período</small></article>
+            <article class="metric-card"><span>Postagens</span><strong id="analyticsOrders">0</strong><small id="analyticsPackagesCaption">0 pacotes</small></article>
+            <article class="metric-card"><span>Ticket médio</span><strong id="analyticsTicket">R$ 0,00</strong><small>Valor médio por postagem</small></article>
+            <article class="metric-card"><span>Clientes ativos</span><strong id="analyticsCustomers">0</strong><small>Remetentes únicos</small></article>
+            <article class="metric-card"><span>Receita da transportadora</span><strong id="analyticsPostalRevenue">R$ 0,00</strong><small>Comissão após a parcela do ponto</small></article>
+            <article class="metric-card"><span>Receita do ponto</span><strong id="analyticsPointRevenue">R$ 0,00</strong><small>Comissões e participação</small></article>
+          </div>
+          <div class="analytics-grid">
+            <article class="panel analytics-chart-panel">
+              <div class="panel-head"><div><span class="eyebrow">EVOLUÇÃO</span><h3>Faturamento ao longo do tempo</h3></div></div>
+              <div class="chart-wrap"><canvas id="dashboardRevenueChart"></canvas></div>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><span class="eyebrow">TRANSPORTADORAS</span><h3>Participação no faturamento</h3></div></div>
+              <div id="analyticsCarriersList" class="analytics-bars"><div class="empty-state">Carregando...</div></div>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><span class="eyebrow">CLIENTES</span><h3>Quem mais postou</h3></div></div>
+              <div id="analyticsTopCustomers" class="analytics-ranking"><div class="empty-state">Carregando...</div></div>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><span class="eyebrow">DESTINOS</span><h3>Cidades com mais envios</h3></div></div>
+              <div id="analyticsDestinations" class="analytics-ranking"><div class="empty-state">Carregando...</div></div>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><span class="eyebrow">SERVIÇOS</span><h3>Serviços mais vendidos</h3></div></div>
+              <div id="analyticsServicesList" class="analytics-ranking"><div class="empty-state">Carregando...</div></div>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><span class="eyebrow">PAGAMENTOS</span><h3>Meios de pagamento</h3></div></div>
+              <div id="analyticsPaymentsList" class="analytics-ranking"><div class="empty-state">Carregando...</div></div>
+            </article>
+            <article class="panel ">
+              <div class="panel-head"><div><span class="eyebrow">PONTOS</span><h3>Pontos com maior faturamento</h3></div></div>
+              <div id="analyticsStoresList" class="analytics-ranking"><div class="empty-state">Carregando...</div></div>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><span class="eyebrow">OPERAÇÃO</span><h3>Status dos envios</h3></div></div>
+              <div id="analyticsStatusesList" class="analytics-ranking"><div class="empty-state">Carregando...</div></div>
+            </article>
+          </div>
+        </section>
         <div class="cards">
           <article class="card stat"><small>Unidades cadastradas</small><strong id="statPoints">0</strong><span>Rede desta transportadora</span></article>
           <article class="card stat"><small>Rotas cadastradas</small><strong id="statRoutes">0</strong><span>Faixas de CEP personalizadas</span></article>
           <article class="card stat"><small>Rotas disponíveis para simular</small><strong id="statActiveRoutes">0</strong><span>Consulta sem emissão real</span></article>
           <article class="card stat"><small>Coletas pendentes</small><strong id="wlOpenCollections">0</strong><span>Entre as últimas 150 ordens</span></article>
         </div>
-        <div class="card"><h2>Operação independente em preparação</h2>
-          <p>Configure sua equipe, clientes e tarifas. A liberação de novas coletas e solicitações de rede depende do MASTER Postal. Para postar, informe o valor declarado e escolha uma tarifa integrada habilitada.</p></div>
-      </section>
+</section>
       <section class="tab-panel hidden" data-panel="points">
         <article class="card"><h2>Unidades e pontos de postagem</h2>
           <p>Cadastre os endereços da rede. Cada colaborador será vinculado a uma unidade da sua empresa. O cadastro ainda não habilita emissão ou cobranças.</p>
@@ -114,11 +202,24 @@
         <article class="card"><div class="section-head"><h2>Pontos cadastrados</h2><button id="reloadPoints" class="ghost" type="button">Atualizar</button></div><div id="pointsList" class="list">Nenhum ponto cadastrado.</div></article>
       </section>
       <section class="tab-panel hidden" data-panel="collections">
-        <article class="card">
-          <div class="section-head"><div><span class="eyebrow">PRIMEIRA MILHA</span><h2>Nova ordem de coleta</h2></div></div>
+        <div class="orders-head">
+          <div><div class="eyebrow">PRIMEIRA MILHA</div><h1>Coletas</h1><p id="collectionsSubtitle">Acompanhe solicitações de coleta e postagem em pontos da rede.</p><button id="scannerLaunch" type="button" class="scanner-launch">Ler código QR / código de barras</button>
+ <dialog id="wlScanner"><form class="fields" id="scanForm"><h2>Consultar em Meus Fretes</h2><p>A consulta não altera o status do envio.</p>
+ <label>Rastreio ou código do pedido<input id="scanValue" maxlength="100" required></label>
+ <label id="scanPhoto">Ler imagem<input type="file" accept="image/*" capture="environment" id="scanImage"></label>
+ <button class="primary" type="submit">Consultar</button><button id="closeScan" type="button" class="ghost">Fechar</button></form></dialog></div>
+          <button id="wlRefreshCollections" class="ghost" type="button">Atualizar</button>
+        </div>
+<article class="form-panel">          <div class="form-panel-head">
+            <span class="step-number">+</span>
+            <div>
+              <h3>Nova ordem de coleta</h3>
+              <p>Use quando o cliente ligar ou solicitar a retirada diretamente ao ponto. Não é necessário o cliente possuir login ou e-mail.</p>
+            </div>
+          </div>
           <p>Registre a solicitação recebida do cliente, atribua uma unidade e acompanhe até a retirada. Esta etapa é operacional: não gera frete, etiqueta, débito nem repasse automático.</p>
           <form id="wlCollectionForm" class="fields grid-form">
-            <label class="wide">Usar cliente fixo (opcional)<select id="wlCollectionClient"><option value="">Preencher manualmente</option></select></label>
+            <label class="wide">Usar cliente cadastrado<select id="wlCollectionClient"><option value="">Preencher manualmente</option></select></label>
             <label>Nome do cliente*<input id="wlCollectionName" maxlength="160" autocomplete="name" required></label>
             <label>Telefone com DDD*<input id="wlCollectionPhone" inputmode="tel" maxlength="18" autocomplete="tel" required></label>
             <label>CPF/CNPJ (opcional)<input id="wlCollectionDocument" inputmode="numeric" maxlength="20"></label>
@@ -150,7 +251,7 @@
                 <option value="COLLECTED">Coletadas</option>
                 <option value="CANCELED">Canceladas</option>
               </select>
-              <button id="wlRefreshCollections" class="ghost" type="button">Atualizar</button>
+
             </div>
           </div>
           <div id="wlCollectionsList" class="list" aria-live="polite"><div class="empty">Carregando coletas...</div></div>
@@ -180,18 +281,58 @@
       </section>
       <section class="tab-panel hidden" data-panel="quotes">
         <div id="quoteStage">
-        <div class="intro"><div><div class="eyebrow">COTAÇÃO DE FRETE</div><h1>Simular Frete</h1>
-          <p>Informe os CEPs e as medidas da caixa. Depois, escolha a transportadora pelo preço ou prazo.</p></div>
-          <button type="button" class="ghost" id="viewFretes">Meus Fretes</button></div>
-        <article class="card">
-          <form id="quoteForm" class="fields grid-form">
-            <label class="wide">Cliente fixo (opcional)<select id="wlQuoteClient"><option value="">Cotação avulsa / sem cliente cadastrado</option></select></label>
-            <label class="wide master-only">Ponto da venda (opcional)<select id="wlQuotePoint"><option value="">Venda direta do MASTER White Label</option></select></label>
-            <p class="wide note">Selecione um cliente para preencher os dados do remetente ou faça uma cotação avulsa.</p>
-            <label>CEP de origem<input id="quoteOrigin" required inputmode="numeric" maxlength="9" placeholder="68500-000"></label>
-            <label>CEP de destino<input id="quoteDestination" required inputmode="numeric" maxlength="9" placeholder="68515-000"></label>
-            <div class="wide eyebrow">VOLUME 1 · CAIXA</div>
-          <div class="dimension-grid wide">
+        <div class="quote-head">
+          <div>
+            <div class="eyebrow">COTAÇÃO DE FRETE</div>
+            <h1>Simular Frete</h1>
+            <p>Informe os dados da encomenda e compare o valor final ao cliente. Custos internos ficam protegidos.</p>
+          </div>
+        </div>
+
+        <section id="fiscalAssistant" class="fiscal-assistant panel" aria-labelledby="fiscalAssistantTitle">
+          <div class="fiscal-assistant-head">
+            <div><span class="eyebrow">POSTAGEM INTELIGENTE</span><h2 id="fiscalAssistantTitle">Preencher pelos dados fiscais</h2>
+              <p>Utilize a chave de NF-e ou DC-e com acesso autorizado, importe o XML ou continue com preenchimento manual.</p></div>
+          </div>
+          <div class="fiscal-mode-options" role="group" aria-label="Forma de preenchimento">
+            <label><input type="radio" name="fiscalSourceMode" value="MANUAL" checked /> Preenchimento manual</label>
+            <label><input type="radio" name="fiscalSourceMode" value="AUTHORIZED" /> Consulta autorizada por chave</label>
+            <label><input type="radio" name="fiscalSourceMode" value="XML" /> Importar XML</label>
+          </div>
+          <div id="fiscalManualPanel" class="fiscal-mode-panel">
+            <p>Preencha os CEPs, pesos e medidas abaixo. Os dados de remetente, destinatário e conteúdo serão informados ao continuar para a postagem.</p>
+          </div>
+          <div id="fiscalAuthorizedPanel" class="fiscal-mode-panel hidden">
+            <div class="fiscal-key-grid">
+              <label>Documento<select id="fiscalDocumentType"><option value="NFE">NF-e</option><option value="DCE">DC-e</option></select></label>
+              <label>Chave de acesso (44 dígitos)<input id="fiscalAccessKey" maxlength="54" inputmode="numeric" autocomplete="off" placeholder="Digite ou cole a chave" /></label>
+              <button id="fiscalLookupBtn" type="button" class="primary">Consultar dados</button>
+            </div>
+            <label class="fiscal-consent"><input id="fiscalLookupConsent" type="checkbox" /> Confirmo que estou autorizado a acessar este documento e que tenho permissão para utilizar os dados na postagem.</label>
+            <p id="fiscalLookupAvailability">Consulta depende de acesso fiscal autorizado e configuração do provedor. Caso não esteja disponível, importe o XML ou preencha manualmente.</p>
+          </div>
+          <div id="fiscalXmlPanel" class="fiscal-mode-panel hidden">
+            <label>Arquivo XML de NF-e ou DC-e (máximo 3 MB)
+              <input id="fiscalXmlFile" type="file" accept=".xml,text/xml,application/xml" />
+            </label>
+            <p>Os dados são lidos no seu navegador e utilizados apenas para preencher os campos. O XML não é enviado ao servidor por esta função.</p>
+          </div>
+          <div id="fiscalImportSummary" class="fiscal-import-summary hidden" role="status"></div>
+          <label id="fiscalPhysicalConfirmation" class="fiscal-consent hidden">
+            <input id="fiscalPhysicalConfirmed" type="checkbox" />
+            Conferi a origem e o destino, o peso real, as medidas e a quantidade de volumes da encomenda embalada.
+          </label>
+        </section>
+
+<div class="order-actions" id="pointQuoteActions"><button id="wlQuoteCollectionShortcut" type="button" class="ghost">+ Criar coleta</button><button class="ghost" data-go="clients" type="button">+ Cadastrar cliente / indicação</button></div>
+<form id="quoteForm" class="quote-panel">
+          <div class="package-type quote-volume-header">
+            <div>
+              <span>VOLUME 1 · TIPO DE EMBALAGEM</span>
+              <strong>Caixa</strong>
+            </div>
+<span class="soft-pill">1 volume</span></div>
+          <div class="dimension-grid">
             <label class="field-card">
               <span>ALTURA*</span>
               <div class="number-line"><input id="quoteHeight" name="altura" type="number" min="1" step="1" max="100" value="10" required /><em>cm</em></div>
@@ -221,36 +362,64 @@
             </div>
           </div>
 
-            <label>Peso (kg)<input id="quoteWeight" required type="number" min="0.001" max="30" step="0.001" value="1"></label>
-            <label>Valor declarado (R$)<input id="quoteDeclaredValue" type="number" min="0" max="50000" step="0.01" placeholder="0,00"></label>
-            <div class="wide section-head"><small>Até 30 kg e 200 cm somados. Para postar, informe o valor declarado.</small>
-              <button class="primary" type="submit">Calcular frete</button></div>
-          </form>
-          <div id="quoteComparisonStatus" class="note" role="status" aria-live="polite"></div>
-          <div id="quoteResults" class="list"></div>
-          <div class="action-row wl-quote-pickup-link"><button id="wlQuoteCollectionShortcut" type="button" class="ghost">+ Criar ordem de coleta</button></div>
-        </article>
-        </div>
-        <div id="postingEditor" class="hidden"></div>
-      </section>
-      <section class="tab-panel hidden" data-panel="fretes">
-        <div class="intro"><div><div class="eyebrow">MEUS FRETES</div><h1>Postagens e pagamentos</h1>
-          <p>Retome o PIX ou imprima os documentos disponíveis para cada envio.</p></div>
-          <button class="primary" type="button" id="newFrete">+ Novo frete</button></div>
-        <div class="card">
-          <div class="fields grid-form">
-            <label>Buscar nesta página<input type="search" id="freteSearch" placeholder="Pedido, destinatário ou rastreio"></label>
-            <label>Situação<select id="freteFilter"><option value="">Todos os status</option><option value="WAITING">Aguardando PIX</option><option value="processing">Em processamento</option><option value="ISSUED">Etiqueta disponível</option><option value="REVIEW">Conferência necessária</option><option value="closed">Cancelado ou expirado</option></select></label>
+          <div class="bottom-fields quote-volume-primary-fields">
+            <label><span>PESO VOLUME 1*</span><div class="inline-input"><input id="quoteWeight" name="peso" type="number" min="0.001" max="30" step="0.001" value="1" required /><em>kg</em></div></label>
+            <label><span>VALOR DECLARADO VOLUME 1*</span><div class="inline-input"><em>R$</em><input id="quoteDeclaredValue" name="vlDeclarado" type="number" min="0" max="50000" step="0.01" placeholder="0,00" /></div></label>
+</div>          <div class="route-grid">
+            <label class="route-card">
+              <span>ORIGEM*</span>
+              <input id="quoteOrigin" name="cepOrigem" inputmode="numeric" placeholder="00000-000" maxlength="9" required />
+              <small>CEP do remetente / ponto de postagem</small>
+            </label>
+            <div class="route-arrow">→</div>
+            <label class="route-card">
+              <span>DESTINO*</span>
+              <input id="quoteDestination" name="cepDestino" inputmode="numeric" placeholder="00000-000" maxlength="9" required />
+              <small>CEP de destino da encomenda</small>
+            </label>
           </div>
+<div class="fields grid-form">            <label class="wide">Cliente fixo (opcional)<select id="wlQuoteClient"><option value="">Cotação avulsa / sem cliente cadastrado</option></select></label>
+            <label class="wide master-only">Ponto da venda (opcional)<select id="wlQuotePoint"><option value="">Venda direta do MASTER White Label</option></select></label>
+</div>
+          <div class="quote-submit-row">
+            <span id="quoteModeLabel">Pronto para cotar</span>
+            <button id="quoteBtn" class="primary xl" type="submit">Calcular frete</button>
+          </div>
+        </form>
+
+<div id="quoteComparisonStatus" class="note" role="status"></div>
+<div id="wlTools" class="hidden"><div class="results-title"><div><div class="eyebrow">OPÇÕES DISPONÍVEIS</div><h2>Escolha com o cliente</h2></div></div>
+<div class="quote-tools"><label>Ordenar opções<select id="quoteSort"><option value="price">Menor preço</option><option value="deadline">Menor prazo</option></select></label><button class="ghost" id="shareQuoteBtn">Compartilhar comparação</button></div></div>
+<div id="quoteResults" class="list"></div></div>
+<div id="postingEditor" class="hidden"></div></section>
+      <section class="tab-panel hidden" data-panel="fretes">
+        <div class="orders-head">
+          <div>
+            <div class="eyebrow">MEUS FRETES</div>
+            <h1>Postagens e pagamentos</h1>
+            <p>Consulte pagamentos pendentes, postagens e etiquetas disponíveis para impressão.</p>
+          </div>
+          <button class="primary" id="newFrete" type="button">+ Novo frete</button>
+        </div>
+
+        <div class="orders-summary">
+          <div><span>Aguardando pagamento</span><strong id="ordersPendingCount">0</strong></div>
+          <div><span>Etiquetas disponíveis</span><strong id="ordersReadyCount">0</strong></div>
+          <div class="master-only"><span>Comissão acumulada</span><strong id="ordersCommissionTotal">R$ 0,00</strong></div>
+        </div>
+<div class="orders-filters">
+<input type="search" id="freteSearch" placeholder="Buscar rastreio, nome ou pedido nesta página">
+<select id="freteFilter"><option value="">Todos os status</option><option value="WAITING">Aguardando pagamento</option><option value="processing">Em processamento</option><option value="ISSUED">Etiqueta disponível</option><option value="REVIEW">Revisão necessária</option><option value="closed">Cancelado ou expirado</option></select>
+<select aria-label="Pagamento"><option>PIX</option></select><button class="ghost" id="clearOrderFilters">Limpar</button></div>
           <div class="section-head"><p id="freteInfo" role="status"></p><button class="ghost" type="button" id="postingRefresh">Atualizar</button></div>
           <div id="postingHistory" class="list"></div>
           <div class="section-head"><button class="ghost" type="button" id="prevFrete" disabled>Anterior</button><button class="ghost" type="button" id="nextFrete" disabled>Próxima</button></div>
-        </div>
       </section>
       <section class="tab-panel hidden" data-panel="clients">
-        <article class="card">
-          <span class="eyebrow">RELACIONAMENTO</span><h2>Cadastro de clientes fixos</h2>
-          <p>Cadastre clientes frequentes para reutilizar endereço e calcular a comissão correspondente ao ponto, ao MASTER da transportadora e à Postal, sem duplicar participações.</p>
+        <div class="orders-head"><div><div class="eyebrow">RELACIONAMENTO</div><h1>Clientes do ponto</h1><p>Cadastre clientes vinculados à indicação da unidade e reutilize os dados em cotações e coletas.</p></div><button id="wlRefreshClients" class="ghost" type="button">Atualizar</button></div>
+        <div class="master-grid">
+          <article class="form-panel">
+            <div class="form-panel-head"><span class="step-number">+</span><div><h3>Cadastrar cliente</h3><p>Crie uma conta de cliente vinculada ao seu ponto. Nenhum saldo é movimentado no cadastro.</p></div></div>
           <p class="note">Cada cliente poderá acessar um portal próprio para cotar e preparar seus envios. Ao cadastrar e-mail, clique em <strong>Gerar acesso do cliente</strong>. <a id="wlCustomerPortalLink" href="#" target="_blank" rel="noopener">Abrir portal do cliente</a>.</p>
           <form id="wlClientForm" class="fields grid-form">
             <input id="wlClientId" type="hidden">
@@ -270,28 +439,25 @@
             <label>Cidade<input id="wlClientCity" maxlength="100"></label>
             <label>UF<input id="wlClientState" maxlength="2"></label>
             <label class="wide">Observações<input id="wlClientNotes" maxlength="1000"></label>
-            <div class="wide action-row"><button class="primary" type="submit">Salvar cliente</button>
+            <div class="wide action-row"><button class="primary" type="submit">Cadastrar e vincular</button>
               <button id="wlClearClient" class="ghost" type="button">Limpar</button></div>
           </form>
         </article>
-        <article class="card">
-          <div class="section-head"><h2>Clientes cadastrados</h2><button id="wlRefreshClients" class="ghost" type="button">Atualizar</button></div>
-          <p class="note">O MASTER visualiza a carteira da transportadora. O operador visualiza somente clientes de sua unidade.</p>
+<article class="panel"><h3>Clientes cadastrados</h3><label class="stack">Buscar por nome ou e-mail<input id="clientSearch" type="search"></label>          <p class="note">O MASTER visualiza a carteira da transportadora. O operador visualiza somente clientes de sua unidade.</p>
           <div id="wlClientsList" class="list"><div class="empty">Nenhum cliente cadastrado.</div></div>
         </article>
+</div>
       </section>
       <section class="tab-panel hidden" data-panel="users">
-        <article class="card"><h2>Usuários da sua transportadora</h2>
-          <p>Cadastre colaboradores com permissão para consultar rotas e simular fretes. Apenas o MASTER pode alterar tarifas, administrar pessoas e consultar o financeiro.</p>
+<div class="orders-head"><div><div class="eyebrow">EQUIPE DO PONTO</div><h1>Usuários de atendimento</h1><p>Acesso restrito a postagens, coletas e clientes da unidade.</p></div></div>
+<div class="master-grid"><article class="form-panel"><div class="form-panel-head"><span class="step-number">+</span><h3>Novo atendente</h3></div>
           <form id="userForm" class="fields grid-form">
             <label>Nome do colaborador<input id="employeeName" required maxlength="100"></label>
             <label>E-mail<input id="employeeEmail" type="email" required maxlength="160"></label>
             <label class="wide">Unidade do colaborador<select id="employeePoint" required></select></label>
-            <div class="wide"><button class="primary" type="submit">Criar acesso do colaborador</button></div>
+            <div class="wide"><button class="primary" type="submit">Criar usuário</button></div>
           </form>
-          <div id="userList" class="list"></div>
-        </article>
-      </section>
+</article><article class="panel"><div class="panel-head"><div><div class="eyebrow">ACESSOS</div><h3>Equipe cadastrada</h3></div><button class="ghost" id="refreshStaff">Atualizar</button></div><div id="userList" class="list"></div></article></div></section>
       <section class="tab-panel hidden" data-panel="brand">
         <article class="card"><h2>Identidade da sua empresa</h2>
           <p>A identidade da sua transportadora é aplicada a este portal. O MASTER da empresa pode mudar nome comercial, logomarca e cores. Contrato e taxas da Postal continuam protegidos.</p>
@@ -307,10 +473,129 @@
         </article>
       </section>
       <section class="tab-panel hidden" data-panel="finance">
-        <article class="card"><h2>Carteira e repasses</h2>
+<div class="orders-head"><div><div class="eyebrow">RECEBIMENTOS DO PONTO</div><h1>Conta Asaas para receber sua parte</h1></div></div><article class="form-panel"><h2>Carteira Asaas</h2>
           <p id="walletStatus">Verificando configuração...</p>
           <div class="finance-note"><strong>Postagens integradas</strong><p>Após a habilitação, a Postal recebe o PIX e a carteira da transportadora recebe a comissão integrada. O acerto com o ponto é interno. A rede compartilhada continua em simulação.</p></div>
         </article>
+      </section>
+      <section class="tab-panel hidden" data-panel="cash">
+        <div class="orders-head">
+          <div>
+            <div class="eyebrow">FINANCEIRO DO PONTO</div>
+            <h1>Meu Caixa</h1>
+            <p>Acompanhe os fretes pagos e a divisão de comissões. O extrato não comprova liquidação bancária.</p>
+          </div>
+          <button id="refreshCashBtn" class="ghost" type="button">Atualizar caixa</button>
+        </div>
+        <div class="analytics-toolbar panel cash-analytics-toolbar">
+          <div class="analytics-filters">
+            <label>Período
+              <select id="cashAnalyticsPeriod">
+                <option value="today">Hoje</option>
+                <option value="7d">Últimos 7 dias</option>
+                <option value="30d" selected>Últimos 30 dias</option>
+                <option value="90d">Últimos 90 dias</option>
+                <option value="month">Mês atual</option>
+                <option value="year">Ano atual</option>
+                <option value="custom">Personalizado</option>
+              </select>
+            </label>
+            <label class="cash-custom-date hidden">De<input id="cashAnalyticsFrom" type="date" /></label>
+            <label class="cash-custom-date hidden">Até<input id="cashAnalyticsTo" type="date" /></label>
+            <label class="analytics-global-filter">Ponto<select id="cashAnalyticsStore"><option value="">Toda a rede</option></select></label>
+            <label>Transportadora<select id="cashAnalyticsCarrier"><option value="">Todas</option></select></label>
+            <label>Pagamento<select id="cashAnalyticsPayment"><option value="">Todos</option><option value="PIX">PIX</option></select></label>
+          </div>
+        </div>
+        <div class="cards-4">
+          <article class="metric-card"><span>Ganhos totais</span><strong id="cashTotalEarnings">R$ 0,00</strong><small>Comissão da transportadora</small></article>
+          <article class="metric-card"><span>Receita do ponto</span><strong id="cashSalesEarnings">R$ 0,00</strong><small>Receita do ponto nas vendas pagas</small></article>
+          <article class="metric-card"><span>Faturamento</span><strong id="cashExtraEarnings">R$ 0,00</strong><small>Fretes pagos sem tarifa PIX</small></article>
+          <article class="metric-card"><span>Postagens</span><strong id="cashPendingRemittance">R$ 0,00</strong><small>Fretes com pagamento confirmado</small></article>
+        </div>
+        <div class="analytics-grid cash-chart-grid">
+          <article class="panel analytics-chart-panel">
+            <div class="panel-head"><div><span class="eyebrow">EVOLUÇÃO</span><h3>Faturamento e ganhos no período</h3></div></div>
+            <div class="chart-wrap"><canvas id="cashRevenueChart"></canvas></div>
+          </article>
+          <article class="panel">
+            <div class="panel-head"><div><span class="eyebrow">COMPOSIÇÃO</span><h3>Meios de pagamento</h3></div></div>
+            <div id="cashPaymentBreakdown" class="analytics-bars"><div class="empty-state">Carregando...</div></div>
+          </article>
+        </div>
+        <div class="panel-grid">
+          <article class="panel">
+            <div class="panel-head"><div><span class="eyebrow">RESUMO</span><h3>Indicadores do caixa</h3></div></div>
+            <div id="cashSummaryList" class="inventory-list"><div class="empty-state">Carregando caixa...</div></div>
+          </article>
+          <article class="panel">
+            <div class="panel-head"><div><span class="eyebrow">EXTRATO</span><h3>Movimentações recentes</h3></div></div>
+            <div id="cashMovementsList" class="inventory-list"><div class="empty-state">Carregando movimentações...</div></div>
+          </article>
+        </div>
+</section>
+      <section class="tab-panel hidden" data-panel="inventory">
+        <div class="orders-head">
+          <div>
+            <div class="eyebrow">PRODUTOS & ESTOQUE</div>
+            <h1>Estoque do ponto</h1>
+            <p>Receba caixas e envelopes e acompanhe as entradas físicas por unidade. Preços, margens e serviços são definidos exclusivamente pelo Painel Master.</p>
+          </div>
+          <div class="order-actions">
+            <button id="exportInventoryBtn" class="ghost" type="button">Exportar CSV</button>
+            <button id="refreshInventoryBtn" class="ghost" type="button">Atualizar</button>
+          </div>
+        </div>
+
+        <div class="inventory-layout">
+          <article class="form-panel inventory-receive-panel">
+            <div class="form-panel-head">
+              <span class="step-number">+</span>
+              <div><h3>Receber produto</h3><p>Registre apenas a entrada física; custo e preço são administrados pelo MASTER.</p></div>
+            </div>
+            <form id="inventoryReceiveForm" class="inventory-form">
+              <label>Ponto<select id="stockPoint"></select></label><label>Produto*
+                <select id="inventoryProduct" required></select>
+              </label>
+              <label>Quantidade recebida*
+                <input id="inventoryQuantity" type="number" min="0.001" step="0.001" required />
+              </label>
+              <p class="inventory-price-note">Preço de venda e custo unitário são definidos pelo MASTER no catálogo. Nesta tela o ponto registra somente a quantidade física, lote e observação.</p>
+              <label>Lote<input id="inventoryLotCode" placeholder="Ex.: LOTE-0926" /></label>
+              <label>Observação
+                <input id="inventoryNote" placeholder="Ex.: Recebimento lote 01" />
+              </label>
+              <button class="primary" type="submit">Dar entrada no estoque</button>
+            </form>
+          </article>
+
+          <article class="panel">
+            <div class="panel-head">
+              <div><span class="eyebrow">SALDO ATUAL</span><h3>Produtos do ponto · entradas acumuladas</h3></div>
+            </div>
+            <div id="inventoryList" class="inventory-list">
+              <div class="empty-state">Carregando estoque...</div>
+            </div>
+          </article>
+        </div>
+        <article class="panel inventory-history-panel">
+          <div class="panel-head">
+            <div><span class="eyebrow">MOVIMENTAÇÕES</span><h3>Histórico de estoque</h3></div>
+          </div>
+          <div id="inventoryMovementsList" class="inventory-list"><div class="empty-state">Carregando movimentações...</div></div>
+        </article>
+</section>
+      <section class="tab-panel hidden" data-panel="referrals">
+        <div class="orders-head"><div><div class="eyebrow">INDIQUE & GANHE</div><h1>Clientes indicados pelo seu ponto</h1><p id="referralEarningRule">Clientes cadastrados e postagens vinculadas. Não há bônus automático de indicação.</p></div></div>
+        <div class="cards-4">
+          <article class="metric-card"><span>Clientes indicados</span><strong id="refClients">0</strong></article>
+          <article class="metric-card"><span>Envios indicados</span><strong id="refShipments">0</strong></article>
+        </div>
+        <article class="panel"><div class="panel-head"><div><span class="eyebrow">SEU LINK</span><h3>Compartilhe o portal com seus clientes cadastrados</h3></div></div><div class="referral-link-row"><input id="referralLink" readonly /><button id="copyReferralLinkBtn" class="primary" type="button">Copiar link</button></div></article>
+        <div class="master-grid">
+          <article class="panel"><h3>Cadastro de clientes</h3><p>Cadastre e consulte clientes na área do seu ponto.</p><button class="primary" data-go="clients" type="button">Abrir Clientes</button></article>
+          <article class="panel"><div class="panel-head"><div><span class="eyebrow">CARTEIRA DE CLIENTES</span><h3>Indicados</h3></div></div><div id="referredClientsList" class="inventory-list"><div class="empty-state">Carregando...</div></div></article>
+        </div>
       </section>
       </main>
     </div>
