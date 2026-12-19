@@ -74,7 +74,8 @@ async function initDb() {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       CONSTRAINT white_label_postal_fee_required CHECK (postal_fee_percent > 0 OR postal_fee_fixed > 0)
     );
-    ALTER TABLE white_label_carriers ADD COLUMN IF NOT EXISTS operational_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE white_label_carriers ADD COLUMN IF NOT EXISTS operational_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      ADD COLUMN IF NOT EXISTS posting_pix BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE white_label_carriers ADD COLUMN IF NOT EXISTS operational_changed_by UUID;
     ALTER TABLE white_label_carriers ADD COLUMN IF NOT EXISTS operational_changed_at TIMESTAMPTZ;
     CREATE INDEX IF NOT EXISTS white_label_carriers_created_idx ON white_label_carriers(created_at DESC);
@@ -1287,6 +1288,8 @@ async function updateWhiteLabelCarrier(id,carrier){
        base_city=$9,base_state=$10,asaas_wallet_id=$11,
        postal_fee_percent=$12,postal_fee_fixed=$13,
        logo_url=$14,brand_primary=$15,brand_secondary=$16,notes=$17,
+        posting_pix=posting_pix AND asaas_wallet_id IS NOT DISTINCT FROM $11
+          AND integrated_commission_percent=$18 AND cnpj=$5,
         integrated_commission_percent=$18,
        updated_at=NOW()
      WHERE id=$1 AND status='DRAFT' RETURNING *`,

@@ -55,6 +55,6 @@ test("nova estrutura não mexe no contrato de APIs, fretes e pagamentos",()=>{
   assert.match(js,/api\("\/api\/wl\/quote\?"/);
   assert.match(js,/api\("\/api\/wl\/session"/);
   assert.match(js,/api\("\/api\/wl\/routes"/);
-  assert.match(html,/Transações financeiras desativadas/);
+  assert.match(html,/A rede compartilhada continua em simulação/);
   new vm.Script(js);
 });

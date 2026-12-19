@@ -1,0 +1,247 @@
+"use strict";
+const {randomUUID}=require("node:crypto");
+const {correctedParty,validateDeclaration}=require("./shipment_corrections");
+const {validateKey}=require("./fiscal_lookup");
+const {allocateCommission}=require("./white_label_clients");
+const {requireOperational}=require("./white_label_activation");
+const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const cents=n=>Math.round(Number(n)*100);
+const fail=(message,status=409)=>{throw Object.assign(new Error(message),{status});};
+const https=value=>/^https:\/\//i.test(value||"")?value:"";
+async function init(pool){
+ await pool.query(`
+ ALTER TABLE white_label_carriers ADD COLUMN IF NOT EXISTS posting_pix BOOLEAN NOT NULL DEFAULT FALSE,
+ ADD COLUMN IF NOT EXISTS posting_actor TEXT, ADD COLUMN IF NOT EXISTS posting_changed TIMESTAMPTZ;
+ CREATE TABLE IF NOT EXISTS wl_postings(
+ id UUID PRIMARY KEY, carrier_id UUID NOT NULL REFERENCES white_label_carriers(id),
+ point_id UUID, account_id UUID NOT NULL, snapshot JSONB NOT NULL,
+ status TEXT NOT NULL, checkout_id TEXT UNIQUE, checkout_url TEXT, payment_id TEXT UNIQUE,
+ cart_id TEXT UNIQUE, tracking TEXT, label TEXT, created_at TIMESTAMPTZ DEFAULT now(),
+ updated_at TIMESTAMPTZ DEFAULT now(), paid_at TIMESTAMPTZ,
+ FOREIGN KEY(carrier_id,point_id) REFERENCES wl_points(carrier_id,id));
+ CREATE INDEX IF NOT EXISTS wl_postings_scope ON wl_postings(carrier_id,point_id,created_at DESC);
+ CREATE INDEX IF NOT EXISTS wl_postings_pending ON wl_postings(status,updated_at);`);
+}
+function packageItem(s){
+ const {args:a,rate:r}=s;
+ const item={name:("Frete "+s.id).slice(0,120),type:"box",weight:a.weight,
+   width:a.width,length:a.length,height:a.height,extra_notify:true,extra_in_hand:false,
+   postal_company_id:r.postalCompanyId,postal_service_name:r.providerServiceName};
+ for(const [prefix,party] of [["addr_from_",s.sender],["addr_to_",s.recipient]])
+   for(const key of ["name","phone","document","cep","address","number","neighborhood","complement"])
+     item[prefix+key]=party[key]||"";
+ if(s.invoice)item.receipt=s.invoice;
+ else item.declaration=s.items;
+ return item;
+}
+function verified(p,s,checkout){
+ if(!p?.id||p.deleted||p.status!=="RECEIVED"||p.billingType!=="PIX"||
+    p.checkoutSession!==checkout||cents(p.value)!==cents(s.total)||
+    !(cents(p.netValue)>=cents(s.rate.precoVenda))||p.refunds?.length)return false;
+ const splits=p.split||[];
+ return s.rate.comissaoParceiro>0 ? splits.length===1&&splits[0].walletId===s.wallet&&
+   cents(splits[0].fixedValue)===cents(s.rate.comissaoParceiro)&&
+   !["CANCELLED","CANCELED","REFUSED","BLOCKED","REFUNDED"].includes(splits[0].status)
+   :splits.length===0;
+}
+function create({pool,asaas,ready,quote,provider,parseCart,readLabel}){
+ // Short-lived opaque offers. Losing this cache only requires a new quotation.
+ const offers=new Map();
+ function offer(wl,args,option,rate,pointId,clientId,commission){
+   const {carrier:c,account:u}=wl;
+   if(!c.operational_enabled||!c.posting_pix||!ready()||!uuid.test(c.asaas_wallet_id)||
+      u.must_change_password||!(args.declaredValue>0)||!rate?.providerServiceName||
+      !(rate.postalCompanyId>0)||rate.precoVenda!==option.total||
+      !(rate.providerCost>0&&rate.comissaoParceiro>=0&&
+        cents(rate.providerCost)+cents(rate.comissaoParceiro)<=cents(rate.precoVenda)))return;
+   const price=asaas.grossUp(rate.precoVenda,"PIX");
+   if(!(price.grossAmount>=rate.precoVenda))return;
+   const id=randomUUID();
+   if(offers.size>=10000)offers.delete(offers.keys().next().value);
+   offers.set(id,{id,args,rate,pointId,clientId:clientId||null,carrier:c.id,actor:u.id,
+     allocation:allocateCommission(option,commission,true),wallet:c.asaas_wallet_id,
+     percent:Number(c.integrated_commission_percent),expires:Date.now()+600000,total:price.grossAmount});
+   return {id,total:price.grossAmount,fee:price.surcharge,origin:args.origin,destination:args.destination,
+     declared:args.declaredValue,weight:args.weight};
+ }
+ async function fresh(s){
+   let rates;
+   try{rates=await quote(s.args,s.percent);}catch{fail("Não foi possível confirmar a tarifa. Tente novamente.",503);}
+   return rates.some(r=>["postalCompanyId","providerServiceName","providerCost","precoVenda","comissaoParceiro","codigoServico"]
+     .every(k=>r[k]===s.rate[k]));
+ }
+ const allowed=`EXISTS(SELECT 1 FROM white_label_carriers c
+   WHERE c.id=$2 AND c.operational_enabled AND c.posting_pix AND c.status='DRAFT'
+   AND c.asaas_wallet_id=$3 AND c.integrated_commission_percent=$4
+   AND NOT EXISTS(SELECT 1 FROM white_label_carriers WHERE id<>$2 AND lower(asaas_wallet_id)=lower($3))
+   AND ($5::uuid IS NULL OR EXISTS(SELECT 1 FROM wl_points WHERE id=$5 AND carrier_id=c.id AND active))
+   AND ($6::uuid IS NULL OR EXISTS(SELECT 1 FROM wl_clients WHERE id=$6 AND carrier_id=c.id AND point_id IS NOT DISTINCT FROM $5 AND active)))`;
+ const params=s=>[s.id,s.carrier,s.wallet,s.percent,s.pointId,s.clientId];
+ async function checkout(wl,body){
+   const s=offers.get(body.id);
+   if(!s||s.expires<Date.now()||s.actor!==wl.account.id||s.carrier!==wl.carrier.id||
+      (wl.account.role==="WL_OPERATOR"&&wl.account.point_id!==s.pointId))
+     fail("Cotação expirada ou indisponível. Cote novamente.");
+   if(!ready()||!wl.carrier.posting_pix||!wl.carrier.operational_enabled)fail("Postagem bloqueada.",403);
+   if(body.total!==s.total)fail("Confira o total PIX.");
+   const sender=correctedParty({cep:s.args.origin},body.sender,"remetente");
+   const recipient=correctedParty({cep:s.args.destination},body.recipient,"destinatário");
+   const invoice=body.invoice?validateKey(String(body.invoice).trim()):null;
+   const items=invoice?[]:[{description:String(body.description||"").trim(),quantity:1,value:s.args.declaredValue}];
+   validateDeclaration({package:s.args},items,invoice);
+   if(!await validWallet(wl.carrier)||s.wallet!==wl.carrier.asaas_wallet_id)fail("Carteira sem validação da titularidade.");
+   if(!await fresh(s))fail("Tarifa alterada. Cote novamente.");
+   const result=await pool.query(`INSERT INTO wl_postings(id,carrier_id,point_id,account_id,snapshot,status)
+    SELECT $1,$2,$5,$7,$8,'CREATING' WHERE ${allowed} ON CONFLICT(id) DO NOTHING RETURNING id`,
+    [...params(s),s.actor,JSON.stringify({...s,sender,recipient,invoice,items})]);
+   if(!result.rows.length)fail("Solicitação já utilizada ou pausada. Consulte o histórico.");
+   offers.delete(s.id);
+   try{
+     const pix=await asaas.createCheckout({orderId:s.id,billingType:"PIX",amount:s.rate.precoVenda,
+       itemName:"Frete "+s.id.slice(0,8),partnerWalletId:s.wallet,partnerCommission:s.rate.comissaoParceiro});
+     if(!pix.id||!https(pix.url)||pix.grossAmount!==s.total)throw Error();
+     await pool.query("UPDATE wl_postings SET status='WAITING',checkout_id=$2,checkout_url=$3,updated_at=now() WHERE id=$1",
+       [s.id,pix.id,pix.url]);
+     return {id:s.id,url:pix.url};
+   }catch{
+     await review(s.id,"CREATING");
+     fail("Checkout sem confirmação. Consulte a Postal antes de repetir.",503);
+   }
+ }
+ async function review(id,status){
+   await pool.query("UPDATE wl_postings SET status='REVIEW',updated_at=now() WHERE id=$1 AND status=$2",[id,status]);
+ }
+ async function event(checkoutId,type){
+   const status={CHECKOUT_PAID:"VERIFY",CHECKOUT_EXPIRED:"EXPIRED",CHECKOUT_CANCELED:"CANCELED"}[type];
+   if(!status)return false;
+   const {rows}=await pool.query(`UPDATE wl_postings SET status=CASE WHEN status='WAITING' THEN $2 ELSE status END
+     WHERE checkout_id=$1 RETURNING id`,[checkoutId,status]);
+   return !!rows.length;
+ }
+ async function reconcile(row){
+   const s=row.snapshot;
+   const payments=await asaas.asaasFetch("/payments?checkoutSession="+encodeURIComponent(row.checkout_id),{method:"GET"});
+   if(!payments.data?.length)return;
+   const p=payments.data[0];
+   if(payments.hasMore||payments.data.length!==1||!verified(p,s,row.checkout_id)){
+     if(payments.data.length===1&&["PENDING","CONFIRMED"].includes(p.status))return;
+     return review(s.id,"VERIFY");
+   }
+   if(!await fresh(s))return review(s.id,"VERIFY");
+   // Only the winner may POST. Neither timeout nor restart can repeat a cart.
+   const claim=await pool.query(`UPDATE wl_postings SET status=CASE WHEN ${allowed} THEN 'SENDING' ELSE 'REVIEW' END,
+     payment_id=$7,paid_at=now(),updated_at=now() WHERE id=$1 AND carrier_id=$2 AND status='VERIFY' RETURNING status`,[...params(s),p.id]);
+   if(claim.rows[0]?.status!=="SENDING")return;
+   try{
+     const result=await provider("/cart",{method:"POST",body:JSON.stringify({package:[packageItem(s)]}),timeout:45000});
+     await saveCart(s.id,result,"SENDING");
+   }catch{await review(s.id,"SENDING");}
+ }
+ async function saveCart(id,result,from,expected){
+   if(result.data?.error===true)throw Error();
+   const cart=parseCart(result.data?.data||result.data);
+   if(!cart.cartId||(expected&&String(cart.cartId)!==expected))throw Error();
+   const label=https(cart.labelA6Url)||https(cart.labelA4Url);
+   const done=cart.ready&&label&&cart.providerPaid!==false;
+   await pool.query(`UPDATE wl_postings SET status=$2,cart_id=$3,tracking=$4,label=$5,updated_at=now()
+     WHERE id=$1 AND status=$6`,[id,done?"ISSUED":"CART",String(cart.cartId),cart.trackingCode||"",done?label:null,from]);
+ }
+ let running=false;
+ async function worker(){
+   if(running||!pool||!ready())return;
+   running=true;
+   try{
+     await pool.query("UPDATE wl_postings SET status='REVIEW' WHERE status IN ('SENDING','CREATING') AND updated_at<now()-interval '10 minutes'");
+     const {rows}=await pool.query(`SELECT * FROM wl_postings WHERE status='VERIFY' OR
+       (status='CART' AND updated_at<now()-interval '2 minutes' AND paid_at>now()-interval '2 days')
+       ORDER BY updated_at LIMIT 10`);
+     for(const row of rows){
+       await pool.query("UPDATE wl_postings SET updated_at=now() WHERE id=$1",[row.id]);
+       try{
+         if(row.status==="VERIFY")await reconcile(row);
+         else await saveCart(row.id,await provider("/cart/"+encodeURIComponent(row.cart_id),{method:"GET"}),"CART",row.cart_id);
+       }catch{console.warn("WL_POSTING_PENDING",row.id);}
+     }
+   }finally{running=false;}
+ }
+ async function list(wl){
+   const {rows}=await pool.query(`SELECT id,status,created_at,snapshot->>'total' AS total,
+     snapshot->'allocation'->>'carrier' AS service,tracking,label,
+     CASE WHEN status='WAITING' AND EXISTS(SELECT 1 FROM white_label_carriers WHERE id=$1 AND posting_pix AND operational_enabled) THEN checkout_url END AS url FROM wl_postings
+     WHERE carrier_id=$1 AND ($2::boolean OR point_id=$3) ORDER BY created_at DESC LIMIT 50`,
+     [wl.carrier.id,wl.account.role==="WL_MASTER",wl.account.point_id||null]);
+   return rows.map(r=>({...r,label:r.label?"/api/wl/postings/"+r.id+"/label":null}));
+ }
+ async function validWallet(c){
+   const doc=String(c.cnpj||"").replace(/\D/g,"");
+   if(!uuid.test(c.asaas_wallet_id)||doc.length!==14)return false;
+   try{
+     const accounts=await asaas.asaasFetch("/accounts?walletId="+c.asaas_wallet_id+"&cpfCnpj="+doc,{method:"GET"});
+     const a=accounts.data?.[0];
+     return !accounts.hasMore&&accounts.data?.length===1&&a.walletId===c.asaas_wallet_id&&
+       String(a.cpfCnpj||"").replace(/\D/g,"")===doc&&!a.deleted&&!a.disabled&&!a.blocked&&
+       (!a.status||["ACTIVE","APPROVED"].includes(a.status));
+   }catch{return false;}
+ }
+ async function enable(c,actor,initial=false){
+   if(!ready()||!await validWallet(c))return false;
+   const result=await pool.query(`UPDATE white_label_carriers SET posting_pix=true,posting_actor=$2,posting_changed=now()
+     WHERE id=$1 AND operational_enabled AND status='DRAFT' AND asaas_wallet_id=$3 AND cnpj=$4
+       AND integrated_commission_percent=$5 AND (NOT $6 OR posting_changed IS NULL)
+       AND NOT EXISTS(SELECT 1 FROM white_label_carriers WHERE id<>$1 AND lower(asaas_wallet_id)=lower($3))
+       RETURNING id`,[c.id,actor,c.asaas_wallet_id,c.cnpj,c.integrated_commission_percent,initial]);
+   return !!result.rows.length;
+ }
+ // Freeze the eligible cohort once. Never re-enable a paused partner on restart.
+ async function rollout(){
+   if(!pool)return;
+   await pool.query("CREATE TABLE IF NOT EXISTS wl_posting_rollout(version INTEGER PRIMARY KEY,started_at TIMESTAMPTZ DEFAULT now())");
+   const {rows}=await pool.query(`WITH first_run AS (INSERT INTO wl_posting_rollout(version) VALUES(1)
+     ON CONFLICT DO NOTHING RETURNING version)
+     SELECT c.* FROM white_label_carriers c,first_run WHERE c.operational_enabled AND c.status='DRAFT'`);
+   let enabled=0;
+   for(const c of rows)if(await enable(c,"POSTAL_INITIAL_VERIFIED",true))enabled++;
+   const stats=await pool.query("SELECT count(*) AS total,count(*) FILTER(WHERE operational_enabled) AS operational,count(*) FILTER(WHERE operational_enabled AND coalesce(asaas_wallet_id,'')<>'') AS with_wallet,count(*) FILTER(WHERE posting_pix) AS active FROM white_label_carriers");
+   console.log("WL_PIX_ROLLOUT",JSON.stringify({...stats.rows[0],enabled,ready:ready()}));
+ }
+ function register({app,authenticate,password,requireAuth,requireRole,safeError}){
+   const handle=fn=>async(req,res)=>{
+     res.setHeader("Cache-Control","private,no-store");
+     try{res.json(await fn(req));}catch(e){safeError(res,e,"Falha na postagem. Confira o histórico antes de repetir.");}
+   };
+   app.get("/api/wl/postings/:id/label",authenticate,password,async(req,res)=>{
+     res.setHeader("Cache-Control","private,no-store");
+     const {carrier,account}=req.wl;
+     try{
+       if(!uuid.test(req.params.id))fail("Postagem inválida.",400);
+       const {rows}=await pool.query(`SELECT label FROM wl_postings WHERE id=$1 AND carrier_id=$2
+          AND ($3::boolean OR point_id=$4) AND status='ISSUED'`,
+          [req.params.id,carrier.id,account.role==="WL_MASTER",account.point_id||null]);
+       if(!rows[0]?.label)fail("Etiqueta indisponível.",404);
+       const bytes=await readLabel(rows[0].label);
+       res.type("application/pdf").send(bytes);
+     }catch(error){safeError(res,error,"Não foi possível consultar a etiqueta. Tente novamente sem refazer a postagem.");}
+   });
+   app.get("/api/wl/postings",authenticate,password,handle(req=>list(req.wl)));
+   app.post("/api/wl/postings",authenticate,password,requireOperational,handle(req=>checkout(req.wl,req.body)));
+   app.patch("/api/admin/white-label-carriers/:id/posting-pix",requireAuth,requireRole("ADMIN"),handle(async req=>{
+     const {enabled,wallet,percent}=req.body;
+     if(typeof enabled!=="boolean"||!uuid.test(req.params.id))fail("Parâmetros inválidos.",400);
+     if(enabled&&(!ready()||!uuid.test(wallet)||!Number.isFinite(percent)))fail("Confira a carteira, a comissão e as integrações de produção.");
+     if(enabled){
+       const c=(await pool.query("SELECT * FROM white_label_carriers WHERE id=$1",[req.params.id])).rows[0];
+       if(!c||c.asaas_wallet_id!==wallet||Number(c.integrated_commission_percent)!==percent||!await enable(c,req.user.userId))
+         fail("Verifique a operação, comissão e titularidade da subconta Asaas pelo CNPJ.");
+     }else{
+       await pool.query("UPDATE white_label_carriers SET posting_pix=false,posting_changed=now(),posting_actor=$2 WHERE id=$1",[req.params.id,req.user.userId]);
+     }
+     return {enabled};
+   }));
+   app.get("/api/admin/wl-postings",requireAuth,requireRole("ADMIN"),handle(async()=>(
+     await pool.query(`SELECT p.id,c.brand_name,p.status,p.checkout_id,p.cart_id,p.updated_at,p.snapshot->>'total' AS total,
+     p.snapshot->'allocation' AS allocation FROM wl_postings p JOIN white_label_carriers c ON c.id=p.carrier_id
+     ORDER BY p.updated_at DESC LIMIT 100`)).rows));
+ }
+ return {offer,checkout,event,worker,list,register,rollout};
+}
+module.exports={init,create,verified,packageItem};

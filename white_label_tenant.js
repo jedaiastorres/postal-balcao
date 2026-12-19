@@ -76,6 +76,6 @@ function publicBrand(carrier){
     logoUrl:carrier.logo_url||"",primary:carrier.brand_primary||"#d7083b",
     secondary:carrier.brand_secondary||"#222638",
     baseCity:carrier.base_city,baseState:carrier.base_state,
-    homologation:carrier.operational_enabled!==true,...activation.capabilities(carrier)};
+    homologation:carrier.operational_enabled!==true,...activation.capabilities(carrier),postingPix:carrier.posting_pix===true};
 }
 module.exports={normalizeTariff,validateQuote,pricedTariff,publicBrand,normalizeBrand,normalizePoint};

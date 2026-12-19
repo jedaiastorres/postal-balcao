@@ -1,7 +1,6 @@
 "use strict";
 
-// Financial release is intentionally not writable: the tenant checkout,
-// provider issuance, settlements and refunds do not exist yet.
+// Integrated PIX is independent of interline settlements and general checkout.
 function capabilities(carrier){
   return {
     operationalEnabled:carrier.operational_enabled===true,
@@ -19,7 +18,7 @@ async function setOperational(pool,id,enabled,actorId){
   if(typeof enabled!=="boolean")
     throw Object.assign(new Error("Informe habilitação operacional verdadeira ou falsa."),{status:400});
   const {rows}=await pool.query(
-    `UPDATE white_label_carriers SET operational_enabled=$2,
+    `UPDATE white_label_carriers SET operational_enabled=$2,posting_pix=posting_pix AND $2,
       operational_changed_by=$3,operational_changed_at=NOW(),updated_at=NOW()
       WHERE id=$1 AND status='DRAFT' RETURNING *`,[id,enabled,actorId]);
   return rows[0]||null;

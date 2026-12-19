@@ -56,7 +56,7 @@ function whiteLabelCarrierDTO(row){
     logoUrl:row.logo_url||"",brandPrimary:row.brand_primary||"#d7083b",
     brandSecondary:row.brand_secondary||"#222638",notes:row.notes||"",
     status:row.status,createdAt:row.created_at,updatedAt:row.updated_at,
-    ...activation.capabilities(row),
+    ...activation.capabilities(row),postingPix:row.posting_pix===true,
     operationalChangedAt:row.operational_changed_at||null
   };
 }
