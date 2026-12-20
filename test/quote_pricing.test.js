@@ -42,3 +42,38 @@ test("ambos os endpoints usam a mesma comissão e a cotação pública não a ze
   assert.match(privateHandler, /normalizeQuote\(providerData, partnerCommissionRate\)/);
   assert.doesNotMatch(publicHandler, /normalizeQuote\(quoted\.data,0\)/);
 });
+
+test("MASTER Postal e MASTER WL direto têm o mesmo preço, margem e comissão sem alterar o contrato",()=>{
+  const {integratedCommissionRate}=require("../quote_pricing");
+  const {allocateCommission}=require("../white_label_clients");
+  const master={role:"WL_MASTER"};
+  for(const configured of [0,10,15,20,35]){
+    const carrier=Object.freeze({integrated_commission_percent:configured});
+    for(const standard of [0.15,0.20]){
+      const postal=sellPriceFromCost(67.44,pointCommissionRate(null,standard),0.12);
+      const wl=sellPriceFromCost(67.44,integratedCommissionRate(carrier,master,null,standard),0.12);
+      assert.deepEqual(wl,postal);
+      const direct=allocateCommission({source:"INTEGRATED",total:wl.salePrice,partnerShare:wl.partnerCommission},0,true);
+      assert.equal(direct.masterShare,postal.partnerCommission);
+      assert.equal(direct.pointShare,0);
+      if(standard===0.20)assert.deepEqual(postal,{salePrice:99.18,partnerCommission:19.84,postalMargin:11.9});
+      for(const account of [master,{role:"WL_OPERATOR"},undefined])
+        assert.equal(integratedCommissionRate(carrier,account,"point",standard),configured/100);
+      assert.equal(integratedCommissionRate(carrier,undefined,undefined,standard),configured/100);
+    }
+  }
+});
+
+test("comissão direta fica na Postal, sem split duplicado nem reutilização de oferta de outro perfil",()=>{
+  const {externalPointAmount,validCounterSelection}=require("../quote_pricing");
+  const admin={role:"ADMIN",userId:"master"},point={role:"STORE_OWNER",storeId:"loja"};
+  const selection={directMasterId:"master",providerCost:67.44};
+  assert.equal(externalPointAmount(admin,19.84,19.84),0);
+  assert.equal(externalPointAmount(admin,23.84,19.84),4);
+  assert.equal(externalPointAmount(point,23.84,19.84),23.84);
+  assert.ok(validCounterSelection(selection,admin));
+  assert.ok(!validCounterSelection(selection,point));
+  assert.ok(!validCounterSelection(selection,{...admin,userId:"outro"}));
+  assert.ok(!validCounterSelection({providerCost:67.44,partnerCommission:0},admin));
+  assert.ok(validCounterSelection({providerCost:67.44},point));
+});

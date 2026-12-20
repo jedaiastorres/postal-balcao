@@ -633,7 +633,7 @@ function register({app,db,requireAuth,requireRole,signSession,verifySession,
       let integrated={status:"UNAVAILABLE",options:[]};
       try{
         if(typeof quoteIntegrated==="function"){
-          integrated=await quoteIntegrated(args,req.wl.carrier);
+          integrated=await quoteIntegrated(args,req.wl.carrier,req.wl.account,pointId);
         }
       }catch(error){
         console.warn("WL_INTEGRATED_QUOTE_UNAVAILABLE",error.status||error.code||error.name||"unknown");
@@ -648,7 +648,7 @@ function register({app,db,requireAuth,requireRole,signSession,verifySession,
         const shown=wlClients.allocateCommission(option,pointId?commission:0,master);
         if(option.source==="INTEGRATED"){
           const i=networkOptions.findIndex(item=>item.id===option.id);
-          const offer=wlPostings?.offer(req.wl,args,option,integrated.priced?.[i],pointId,clientId,pointId?commission:0);
+          const offer=wlPostings?.offer(req.wl,args,option,integrated.priced?.[i],pointId,clientId,pointId?commission:0,integrated.quotePercent);
           if(offer)shown.posting=offer;
         }
         return shown;

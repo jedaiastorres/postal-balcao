@@ -69,7 +69,7 @@ test("não exibe nome da integradora em respostas visíveis e filtra tarifas inv
 });
 test("projeto usa integração real e não chama simulador nem disponibiliza checkout no White Label",()=>{
   const server=read("server.js"),portal=read("white_label_portal.js"),html=read("public/white-label.html"),ui=read("public/white-label.js");
-  assert.match(server,/quoteIntegrated:async \(args,carrier\)=>/);
+  assert.match(server,/quoteIntegrated:async \(args,carrier,account,pointId\)=>/);
   assert.match(server,/fetchProviderQuoteCached\(args\.origin,args\.destination/);
   assert.match(server,/normalizeQuote\(quoted\.data,partnerCommissionRate\)/);
   assert.match(server,/whiteLabelHybrid\.sanitizeIntegratedOptions\(priced\)/);
