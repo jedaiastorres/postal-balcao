@@ -76,6 +76,35 @@ async function loadBrand(){
   const response=await api("/api/wl/public/"+encodeURIComponent(code));
   applyBrand(response.brand);
 }
+function displayFinance(finance){
+  state.finance=finance;
+  const master=state.account?.role==="WL_MASTER";
+  const pending=finance?.externalVerified&&!state.brand.postingPix;
+  $("#wlWalletProof").classList.toggle("hidden",!(master&&state.brand.operationalEnabled&&
+    finance?.walletConfigured&&!state.brand.postingPix&&!pending&&!state.account.mustChangePassword));
+  $("#walletStatus").textContent=finance?.paymentsEnabled?"Pagamentos liberados com split automático.":
+    pending?"Titularidade validada. Aguardando a liberação do MASTER Postal.":
+    !finance?.walletConfigured?"Solicite ao MASTER Postal o cadastro do Wallet ID.":finance.reason||"Aguardando conferência da carteira.";
+  if(state.brand.operationalEnabled&&!finance?.paymentsEnabled)
+    $("#wlOperationalStatus").textContent=pending?"Carteira validada · aguardando liberação":
+      state.brand.postingPix?"Pagamentos indisponíveis":"Operação liberada · financeiro bloqueado";
+}
+$("#wlCheckAccount").onclick=async event=>{
+  const button=event.currentTarget,input=$("#wlReadKey"),message=$("#wlProofResult");
+  if(!input.value.trim())return message.textContent="Informe a chave temporária.";
+  if(location.protocol!=="https:")return message.textContent="A validação exige conexão HTTPS.";
+  button.disabled=true;
+  message.textContent="Consultando o Asaas…";
+  try{
+    const pending=api("/api/wl/verify-wallet",{method:"POST",body:JSON.stringify({key:input.value.trim()})});
+    input.value="";
+    const result=await pending;
+    if(result.verified!==true)throw new Error("O Asaas não confirmou a titularidade.");
+    message.textContent=result.message;
+    displayFinance({...state.finance,externalVerified:true});
+  }catch(error){message.textContent=error.message+" Revogue a chave temporária no Asaas.";}
+  finally{input.value="";button.disabled=false;}
+};
 function showAuth(account,csrf,finance){
   state.account=account;state.csrf=csrf||"";state.finance=finance||null;
   $("#loginShell").classList.add("hidden");
@@ -89,14 +118,13 @@ function showAuth(account,csrf,finance){
   $$(".master-only").forEach(element=>element.classList.toggle("hidden",account.role!=="WL_MASTER"));
   $("#passwordPanel").classList.toggle("hidden",!account.mustChangePassword);
   $("#wlOperatorCollectionPoint").classList.toggle("hidden",account.role==="WL_MASTER");
-  $("#walletStatus").textContent=finance?.walletConfigured
-    ?"Carteira cadastrada pelo MASTER Postal. Confira a habilitação no painel."
-    :"Carteira Asaas pendente. O MASTER Postal deve configurar e verificar a conta.";
+  displayFinance(finance);
   activate(/[?&]payment=(success|cancel|expired)(&|$)/.test(location.search)?"fretes":account.role==="WL_OPERATOR"?"quotes":"overview");
   loadRoutes();
   loadPoints().then(()=>{if(account.role==="WL_MASTER")loadUsers();loadCollections();loadClients();});
 }
 function activate(name){
+  if(name!=="finance")$("#wlReadKey").value="";
   if(state.account?.role!=="WL_MASTER"&&!["quotes","fretes","collections","clients"].includes(name))return;
   state.screen=name;
   $("#wlWelcome").classList.toggle("hidden",name!=="overview");
@@ -154,10 +182,7 @@ $("#loginForm").addEventListener("submit",async event=>{
     showAuth(data.account,data.csrf,{walletConfigured:false});
     const fresh=await api("/api/wl/session");
     if(fresh.brand)applyBrand(fresh.brand);
-    state.finance=fresh.finance;
-    $("#walletStatus").textContent=fresh.finance.walletConfigured
-      ?"Carteira cadastrada. Confira a habilitação no painel."
-      :"Carteira Asaas ainda não cadastrada.";
+    displayFinance(fresh.finance);
     $("#loginPassword").value="";
   }catch(error){errorText(error.message);}finally{btn.disabled=false;}
 });

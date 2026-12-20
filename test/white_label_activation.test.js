@@ -73,3 +73,15 @@ test("checkout de autoteste na inicialização requer chave e destino sandbox",(
   const source=fs.readFileSync(require.resolve("../server"),"utf8");
   assert.match(source,/if \(ASAAS_SELF_TEST_ON_BOOT && asaas.configured\(\) && asaasPixReady && env.keyEnvironment==="sandbox" && env.urlEnvironment==="sandbox"\) \{\s*try \{\s*const test=await asaas.selfTestCheckout\(\)/);
 });
+
+test("financeiro integrado exige liberação individual e operação ativa simultaneamente",()=>{
+  for(const operational_enabled of [true,false])for(const posting_pix of [true,false]){
+    const row={operational_enabled,posting_pix,status:"DRAFT"};
+    const expected=operational_enabled&&posting_pix;
+    for(const dto of [publicBrand(row),whiteLabelCarrierDTO(row)]){
+      assert.equal(dto.financialEnabled,expected);
+      assert.equal(dto.paymentEnabled,expected);
+      assert.equal(dto.shippingEnabled,expected);
+    }
+  }
+});

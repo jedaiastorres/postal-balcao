@@ -1320,6 +1320,8 @@ async function updateWhiteLabelCarrier(id,carrier){
        base_city=$9,base_state=$10,asaas_wallet_id=$11,
        postal_fee_percent=$12,postal_fee_fixed=$13,
        logo_url=$14,brand_primary=$15,brand_secondary=$16,notes=$17,
+        external_wallet_proof=CASE WHEN asaas_wallet_id IS NOT DISTINCT FROM $11
+          AND cnpj=$5 THEN external_wallet_proof ELSE NULL END,
         posting_pix=posting_pix AND asaas_wallet_id IS NOT DISTINCT FROM $11
           AND integrated_commission_percent=$18 AND cnpj=$5,
         integrated_commission_percent=$18,

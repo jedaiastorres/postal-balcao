@@ -1,4 +1,5 @@
 "use strict";
+const {matchedProof,verifyExternal}=require("./white_label_wallet");
 const {declaredExtra}=require("./provider_quote");
 const {randomUUID}=require("node:crypto");
 const {correctedParty,validateDeclaration}=require("./shipment_corrections");
@@ -12,6 +13,7 @@ const https=value=>/^https:\/\//i.test(value||"")?value:"";
 async function init(pool){
  await pool.query(`
  ALTER TABLE white_label_carriers ADD COLUMN IF NOT EXISTS posting_pix BOOLEAN NOT NULL DEFAULT FALSE,
+ ADD COLUMN IF NOT EXISTS external_wallet_proof JSONB,
  ADD COLUMN IF NOT EXISTS posting_actor TEXT, ADD COLUMN IF NOT EXISTS posting_changed TIMESTAMPTZ;
  CREATE TABLE IF NOT EXISTS wl_postings(
  id UUID PRIMARY KEY, carrier_id UUID NOT NULL REFERENCES white_label_carriers(id),
@@ -243,9 +245,13 @@ function create({pool,asaas,ready,quote,provider,parseCart,readLabel,refreshCart
    FORMAT:"Confira o formato do Wallet ID e o CNPJ.",
    ACCESS:"O Asaas recusou a consulta. Confira a permissão SUB_ACCOUNT:READ.",
    UNAVAILABLE:"A consulta ao Asaas não foi concluída.",
-   UNLINKED:"Carteira não localizada entre as subcontas da Postal. Confira o vínculo da conta e o Wallet ID.",
+   UNLINKED:"Conta fora da lista de subcontas. O MASTER da transportadora pode validar a titularidade em Recebimentos Asaas.",
+   SELF:"A conta recebedora não pode ser a conta pagadora.",
+   KEY:"Use uma chave temporária de produção com permissão de leitura dos dados da conta (ACCOUNT_INFO:READ).",
+   BLOCKED:"Confira o acesso MASTER e o estado da operação.",
+   CHANGED:"Cadastro alterado ou carteira já vinculada a outra empresa. Solicite a conferência da Postal.",
    MISMATCH:"O Asaas não confirmou a correspondência entre o Wallet ID e o CNPJ.",
-   INACTIVE:"A subconta não consta como ativa.",
+   INACTIVE:"Conta Asaas com aprovação cadastral pendente.",
    DUPLICATE:"Esta carteira está cadastrada em mais de uma transportadora.",
    VERIFIED:"Titularidade confirmada pelo Asaas."
  };
@@ -257,7 +263,7 @@ function create({pool,asaas,ready,quote,provider,parseCart,readLabel,refreshCart
    try{
      const accounts=await asaas.asaasFetch("/accounts?walletId="+c.asaas_wallet_id,{method:"GET"});
      if(!Array.isArray(accounts.data))return "UNAVAILABLE";
-     if(!accounts.data.length)return "UNLINKED";
+     if(!accounts.data.length)return !accounts.hasMore&&matchedProof(c)?"VERIFIED":"UNLINKED";
      const a=accounts.data[0];
      if(accounts.hasMore||accounts.data.length!==1||a.walletId!==c.asaas_wallet_id||
        String(a.cpfCnpj||"").replace(/\D/g,"")!==doc)return "MISMATCH";
@@ -267,7 +273,7 @@ function create({pool,asaas,ready,quote,provider,parseCart,readLabel,refreshCart
  }
  async function validWallet(c){return await walletStatus(c)==="VERIFIED";}
  async function enable(c,actor,initial=false){
-   if(!ready()||!await validWallet(c))return false;
+   if(!ready()||(initial&&matchedProof(c))||!await validWallet(c))return false;
    const result=await pool.query(`UPDATE white_label_carriers SET posting_pix=true,posting_actor=$2,posting_changed=now()
      WHERE id=$1 AND operational_enabled AND status='DRAFT' AND asaas_wallet_id=$3 AND cnpj=$4
        AND integrated_commission_percent=$5 AND (NOT $6 OR posting_changed IS NULL)
@@ -291,11 +297,23 @@ function create({pool,asaas,ready,quote,provider,parseCart,readLabel,refreshCart
    const stats=await pool.query("SELECT count(*) AS total,count(*) FILTER(WHERE operational_enabled) AS operational,count(*) FILTER(WHERE operational_enabled AND coalesce(asaas_wallet_id,'')<>'') AS with_wallet,count(*) FILTER(WHERE posting_pix) AS active FROM white_label_carriers");
    console.log("WL_PIX_ROLLOUT",JSON.stringify({...stats.rows[0],enabled,ready:ready()}));
  }
- function register({app,authenticate,password,requireAuth,requireRole,safeError}){
+ function register({app,authenticate,wlMaster,password,requireAuth,requireRole,safeError}){
    const handle=fn=>async(req,res)=>{
      res.setHeader("Cache-Control","private,no-store");
      try{res.json(await fn(req));}catch(e){safeError(res,e,"Falha na postagem. Confira o histórico antes de repetir.");}
    };
+   const checks=new Map();
+   app.post("/api/wl/verify-wallet",authenticate,wlMaster,password,requireOperational,handle(async req=>{
+     const key=req.body?.key;
+     if(req.body)delete req.body.key;
+     if(!ready()||asaas.isSandbox())fail("Integração de produção indisponível.",503);
+     const id=req.wl.carrier.id,now=Date.now();
+     if(checks.get(id)>now)fail("Aguarde alguns segundos para consultar novamente.",429);
+     checks.set(id,now+15000);
+     const result=await verifyExternal(pool,asaas,req.wl,key);
+     if(result!=="VERIFIED")fail(reasons[result]||reasons.UNAVAILABLE);
+     return {verified:true,message:"Titularidade validada. Revogue a chave temporária no Asaas. A liberação depende do MASTER Postal."};
+   }));
    for(const kind of ["receipt","label","declaration"]){
      app.get("/api/wl/postings/:id/"+kind,authenticate,password,async(req,res)=>{
        res.setHeader("Cache-Control","private,no-store");
@@ -327,7 +345,7 @@ function create({pool,asaas,ready,quote,provider,parseCart,readLabel,refreshCart
      if(enabled){
        const c=(await pool.query("SELECT * FROM white_label_carriers WHERE id=$1",[req.params.id])).rows[0];
        if(!c||c.asaas_wallet_id!==wallet||Number(c.integrated_commission_percent)!==percent||!await enable(c,req.user.userId))
-         fail("Verifique a operação, comissão e titularidade da subconta Asaas pelo CNPJ.");
+         fail("Verifique a operação, comissão e titularidade da conta Asaas pelo CNPJ.");
      }else{
        await pool.query("UPDATE white_label_carriers SET posting_pix=false,posting_changed=now(),posting_actor=$2 WHERE id=$1",[req.params.id,req.user.userId]);
      }
@@ -338,6 +356,6 @@ function create({pool,asaas,ready,quote,provider,parseCart,readLabel,refreshCart
      p.snapshot->'allocation' AS allocation FROM wl_postings p JOIN white_label_carriers c ON c.id=p.carrier_id
      ORDER BY p.updated_at DESC LIMIT 100`)).rows));
  }
- return {offer,checkout,event,worker,list,documentFor,register,rollout,walletStatus};
+ return {offer,checkout,event,worker,list,documentFor,register,rollout,walletStatus,ready};
 }
 module.exports={init,create,verified,packageItem};

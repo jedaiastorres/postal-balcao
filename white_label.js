@@ -49,7 +49,7 @@ function whiteLabelCarrierDTO(row){
     id:row.id,code:row.code,brandName:row.brand_name,legalName:row.legal_name||"",
     cnpj:row.cnpj,adminName:row.admin_name,adminEmail:row.admin_email,
     adminPhone:row.admin_phone,baseCity:row.base_city,baseState:row.base_state,
-    asaasWalletId:row.asaas_wallet_id||"",
+    asaasWalletId:row.asaas_wallet_id||"",externalVerified:require("./white_label_wallet").matchedProof(row),
     postalFeePercent:Number(row.postal_fee_percent||0),
     postalFeeFixed:Number(row.postal_fee_fixed||0),
     integratedCommissionPercent:Number(row.integrated_commission_percent||0),

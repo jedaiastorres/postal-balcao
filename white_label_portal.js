@@ -88,7 +88,7 @@ function register({app,db,requireAuth,requireRole,signSession,verifySession,
 
 
   require("./white_label_panel").register({app,pool,authenticate,wlMaster,password:blockNewUsersUntilPasswordChanged,operational:activation.requireOperational,safeError,lookupFiscalDocument});
-  wlPostings?.register({app,authenticate,password:blockNewUsersUntilPasswordChanged,requireAuth,requireRole,safeError});
+  wlPostings?.register({app,authenticate,wlMaster,password:blockNewUsersUntilPasswordChanged,requireAuth,requireRole,safeError});
   // Clientes cadastrados entram no portal com marca própria e sessão separada
   // dos operadores e do MASTER. A conta não usa cookie nem API da Postal.
   const customerCookie=(value,age)=>"wl_customer_session="+encodeURIComponent(value)+
@@ -362,10 +362,13 @@ function register({app,db,requireAuth,requireRole,signSession,verifySession,
   });
   app.get("/api/wl/session",authenticate,(req,res)=>{
     res.setHeader("Cache-Control","no-store");
+    const brand=logic.publicBrand(req.wl.carrier);
+    const paymentsEnabled=Boolean(brand.paymentEnabled && !req.wl.account.must_change_password && wlPostings?.ready?.());
     res.json({ok:true,csrf:verifySession(parseCookies(req).wl_session).csrf,
-      account:maskAccount(req.wl.account),brand:logic.publicBrand(req.wl.carrier),
-      finance:{walletConfigured:Boolean(req.wl.carrier.asaas_wallet_id),paymentsEnabled:false,
-               reason:"Cobrança, emissão, split e conciliação White Label ainda não implementados."}});
+      account:maskAccount(req.wl.account),brand,
+      finance:{walletConfigured:Boolean(req.wl.carrier.asaas_wallet_id),paymentsEnabled,
+               externalVerified:require("./white_label_wallet").matchedProof(req.wl.carrier),
+               reason:paymentsEnabled?"":!brand.operationalEnabled?"Operação pendente.":!brand.financialEnabled?"Aguardando habilitação financeira pelo MASTER Postal.":"Verifique o acesso e as integrações de pagamento."}});
   });
   app.post("/api/wl/password",authenticate,async(req,res)=>{
     const current=String(req.body?.currentPassword||"");
@@ -655,8 +658,9 @@ function register({app,db,requireAuth,requireRole,signSession,verifySession,
         return shown;
       });
       res.setHeader("Cache-Control","private,no-store");
+      const canPost=options.some(option=>Boolean(option.posting?.id));
       res.json({
-        brand,simulation:true,shippingEnabled:false,paymentsEnabled:false,
+        brand,simulation:!canPost,shippingEnabled:canPost,paymentsEnabled:canPost,
         integrated:{status:["AVAILABLE","NONE"].includes(integrated?.status)?integrated.status:"UNAVAILABLE",
           count:networkOptions.length},
         count:{own:own.length,integrated:networkOptions.length},

@@ -12,7 +12,7 @@
   <script defer src="/branding.js"></script>
   <script defer src="/interline-network.js?v=1.1.0"></script>
   <script defer src="/fiscal_document.js?v=1.17.0"></script>
-  <script defer src="/white-label.js?v=2.1.0"></script>
+  <script defer src="/white-label.js?v=2.2.0"></script>
   <script defer src="/wl-panel.js?v=1.1.0"></script>
 </head>
 <body>
@@ -475,6 +475,14 @@
       <section class="tab-panel hidden" data-panel="finance">
 <div class="orders-head"><div><div class="eyebrow">RECEBIMENTOS DO PONTO</div><h1>Conta Asaas para receber sua parte</h1></div></div><article class="form-panel"><h2>Carteira Asaas</h2>
           <p id="walletStatus">Verificando configuração...</p>
+          <section id="wlWalletProof" class="hidden">
+            <h3>Validar carteira externa</h3>
+            <p>Na conta Asaas da empresa, gere uma chave temporária de produção apenas com a permissão <strong>ACCOUNT_INFO:READ</strong>. Não use uma chave com acesso a pagamentos ou transferências.</p>
+            <p>A Postal usará a chave uma única vez para consultar o CNPJ, a carteira e a situação cadastral. O sistema salva o resultado da conferência sem guardar a chave. Revogue a chave no Asaas após a consulta, mesmo em caso de erro.</p>
+            <label>Chave temporária de leitura<input type="password" id="wlReadKey" maxlength="1000" autocomplete="off" spellcheck="false"></label>
+            <button type="button" class="primary" id="wlCheckAccount">Validar titularidade sem cobrança</button>
+          </section>
+          <p id="wlProofResult" role="status"></p>
           <div class="finance-note"><strong>Postagens integradas</strong><p>No PIX e no cartão, a carteira da transportadora recebe a comissão e acerta com o ponto. Em dinheiro, o vendedor retém sua parte e repassa o restante via PIX. A etiqueta depende da confirmação do Asaas. A rede compartilhada continua em simulação.</p></div>
         </article>
       </section>
