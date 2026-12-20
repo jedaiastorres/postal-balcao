@@ -1,12 +1,13 @@
 "use strict";
 
-// Integrated PIX is independent of interline settlements and general checkout.
+// Habilitação individual apenas das postagens integradas.
 function capabilities(carrier){
+  const enabled=carrier.operational_enabled===true && carrier.posting_pix===true && carrier.status==="DRAFT";
   return {
     operationalEnabled:carrier.operational_enabled===true,
-    financialEnabled:false,
-    shippingEnabled:false,
-    paymentEnabled:false
+    financialEnabled:enabled,
+    shippingEnabled:enabled,
+    paymentEnabled:enabled
   };
 }
 function requireOperational(req,res,next){

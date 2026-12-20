@@ -2638,7 +2638,7 @@ function renderWhiteLabels(){
       <small>Remuneração Postal: <strong>${escapeHtml(fees)}</strong></small>
       <small>Fretes integrados · pontos e portal do cliente: ${Number(carrier.integratedCommissionPercent||0).toLocaleString("pt-BR",{maximumFractionDigits:2})}%</small>
       <small>Venda direta do MASTER em fretes integrados: ${Number(state.config.commissionPercent).toLocaleString("pt-BR")}%</small>
-      <small>Asaas: ${carrier.asaasWalletId?"Wallet cadastrada":"Carteira pendente"}</small>
+      <small>Asaas: ${carrier.externalVerified?"Titularidade externa validada":carrier.asaasWalletId?"Wallet cadastrada":"Carteira pendente"}</small>
       <small>${carrier.postingPix?"PIX, cartão e dinheiro com repasse via PIX":"Pagamentos integrados desativados"}</small>
       <div class="white-label-actions">
         <button class="primary" type="button" data-operational-white-label="${escapeHtml(carrier.id)}">${carrier.operationalEnabled?"Pausar novas operações":"Liberar operação sem financeiro"}</button>

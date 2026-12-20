@@ -4178,12 +4178,13 @@ app.get("/api/admin/overview", requireAuth, requireRole("ADMIN"), async (_req, r
   }
 });
 
-// White Label: cadastro e habilitação operacional por empresa; financeiro bloqueado.
+// White Label: cadastro e autorizações individuais por empresa.
 app.get("/api/admin/white-label-carriers",requireAuth,requireRole("ADMIN"),async(req,res)=>{
   try{
     res.setHeader("Cache-Control","private,no-store");
     const rows=await db.listWhiteLabelCarriers();
-    res.json({carriers:rows.map(whiteLabel.whiteLabelCarrierDTO),financialEnabled:false});
+    const carriers=rows.map(whiteLabel.whiteLabelCarrierDTO);
+    res.json({carriers,financialEnabled:carriers.some(c=>c.financialEnabled)});
   }catch(error){
     console.error("white label list error:",error.code||error.name);
     res.status(503).json({error:"Não foi possível carregar as transportadoras White Label."});
