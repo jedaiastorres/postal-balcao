@@ -27,7 +27,7 @@ async function api(url,options={}){
 }
 function applyBrand(brand){
   state.brand=brand;
-  $("#wlOperationalStatus").textContent=brand.postingPix?"Postagem integrada com PIX":brand.operationalEnabled?"Operação liberada · financeiro bloqueado":"Configuração e cotações · operação pendente";
+  $("#wlOperationalStatus").textContent=brand.postingPix?"PIX, cartão e dinheiro":brand.operationalEnabled?"Operação liberada · financeiro bloqueado":"Configuração e cotações · operação pendente";
   $$("#wlCollectionForm button[type=submit]").forEach(button=>button.disabled=!brand.operationalEnabled);
   if($("#wlQuoteCollectionShortcut"))$("#wlQuoteCollectionShortcut").disabled=!brand.operationalEnabled;
   document.title=(brand.name||"Transportadora")+" · White Label";
@@ -683,7 +683,7 @@ $("#quoteForm").addEventListener("submit",async event=>{
     $("#quoteComparisonStatus").textContent=
       ownCount+" rota(s) própria(s) · "+integratedCount+" opção(ões) integrada(s). "+stateText;
     $("#quoteResults").innerHTML=options.length
-      ?'<p class="note">Escolha uma transportadora. A tarifa do PIX aparece no fechamento.</p>'+
+      ?'<p class="note">Escolha uma transportadora. A tarifa de pagamento aparece no fechamento.</p>'+
         options.map((option,index)=>{
           const own=option.source==="OWN";
           const carrier=esc(option.carrier||state.brand?.name||"Transportadora");
@@ -784,8 +784,12 @@ function quoteView(show){
  $("#wlPageTitle").textContent=show?"Simular Frete":"Nova postagem";
  window.scrollTo({top:0});
 }
+function wlPaymentLabel(method){
+ return ({PIX:"PIX",CARTAO:"Cartão de crédito",DINHEIRO:"Dinheiro"})[method]||"PIX";
+}
 function editPosting(option,args){
  const p=option.posting;
+ const payments=p?.payments||option.paymentPreview;
  const editor=$("#postingEditor");
  if(state.lastOption===option&&editor.querySelector("form")){quoteView(false);return;}
  state.lastOption=option;
@@ -795,11 +799,11 @@ function editPosting(option,args){
    <div class="fields grid-form">${Object.entries({name:"Nome completo / Razão social",document:"CPF ou CNPJ",phone:"Telefone",email:"E-mail",number:"Número",address:"Logradouro",neighborhood:"Bairro",complement:"Complemento",city:"Cidade / UF"})
    .map(([k,label])=>'<label>'+label+'<input name="'+key+'_'+k+'" value="'+esc(person[k]||"")+'" maxlength="120" '+(["complement","email"].includes(k)?"":"required")+'></label>').join("")}</div></article>`;
  const blocked=Number(args.declaredValue)<=0?"Volte à cotação e informe o valor declarado.":!state.brand?.postingPix?
-   "O MASTER Postal precisa validar a carteira e liberar o PIX para esta empresa.":"Pagamento indisponível para esta oferta. Refaça a cotação.";
+   "O MASTER Postal precisa validar a carteira e liberar os pagamentos para esta empresa.":"Pagamento indisponível para esta oferta. Refaça a cotação.";
  editor.innerHTML=`<div class="shipment-head"><div><div class="eyebrow">NOVA POSTAGEM</div><h1>Dados da encomenda</h1>
    <p>${esc(option.carrier)} · ${esc(option.name)} · ${option.days?esc(option.days)+" dias":"Prazo sob consulta"}</p></div>
    <button type="button" class="ghost" data-back>← Voltar à cotação</button></div>
-   <div class="shipment-selected-bar"><div><span>Transportadora</span><strong>${esc(option.carrier)}</strong></div><div><span>Serviço</span><strong>${esc(option.name)}</strong></div><div><span>Prazo</span><strong>${option.days?esc(option.days)+" dias":"Sob consulta"}</strong></div><div><span>Total do cliente</span><strong>${p?money(p.total):"A confirmar"}</strong></div></div>
+   <div class="shipment-selected-bar"><div><span>Transportadora</span><strong>${esc(option.carrier)}</strong></div><div><span>Serviço</span><strong>${esc(option.name)}</strong></div><div><span>Prazo</span><strong>${option.days?esc(option.days)+" dias":"Sob consulta"}</strong></div><div><span>Total do cliente</span><strong data-customer-total>${p?money(p.total):"A confirmar"}</strong></div></div>
    ${p?"":'<p class="card" role="status">'+esc(blocked)+'</p>'}
    <form class="shipment-form"><div class="shipment-grid">${party("sender","1. Remetente",args.origin,client?{...client,address:client.street}:{})}
    ${party("recipient","2. Destinatário",args.destination)}</div>
@@ -811,18 +815,35 @@ function editPosting(option,args){
    <div class="section-head"><button type="button" class="ghost" data-add>+ Adicionar item</button><strong data-sum></strong></div></div></article>
    <article class="review-panel">
      <div><div class="eyebrow">CONFERÊNCIA E PAGAMENTO</div><h3>Antes de gerar a postagem</h3>
-       <p>Confira os valores e os dados da encomenda. Após a confirmação do PIX, a emissão será solicitada automaticamente.</p></div>
-     <div class="review-payment"><label>Forma de pagamento*<select required><option value="PIX">PIX</option></select></label>
+       <p>Confira os valores e os dados da encomenda. A emissão só será solicitada após o Asaas confirmar o pagamento ou repasse.</p></div>
+     <div class="review-payment"><label>Forma de pagamento*<select name="paymentMethod" required ${payments?"":"disabled"}>
+       ${["PIX","CARTAO","DINHEIRO"].filter(k=>!payments||payments[k]).map(k=>'<option value="'+k+'">'+wlPaymentLabel(k)+'</option>').join("")}
+     </select></label>
        <div class="payment-breakdown"><div><span>Frete</span><strong>${money(option.total)}</strong></div>
-       <div><span>Taxa de pagamento</span><strong>${p?money(p.fee):"—"}</strong></div>
-       <div class="payment-total"><span>Total a cobrar</span><strong>${p?money(p.total):"A confirmar"}</strong></div></div>
+       <div><span>Taxa de pagamento</span><strong data-fee>${p?money(p.fee):"—"}</strong></div>
+       <div class="payment-total"><span>Total a cobrar</span><strong data-customer-total>${p?money(p.total):"A confirmar"}</strong></div></div>
      </div>
+     <p data-payment-note role="status"></p>
      <div class="review-actions"><button class="ghost" type="button" data-preview>Prévia do comprovante</button>
        <button class="primary" type="submit" ${p?"":"disabled"}>Continuar para pagamento</button>
        <small>Pagamento e etiqueta são etapas separadas.</small><p role="alert"></p></div>
    </article></form><dialog data-proof><h3>Prévia do comprovante</h3><p>Sem valor de pagamento ou postagem</p><pre></pre><button type="button" class="ghost">Fechar</button></dialog>`;
  quoteView(false);
  const form=editor.querySelector("form");
+ const methodField=form.elements.paymentMethod;
+ const selectedPayment=()=>payments?.[methodField.value];
+ methodField.onchange=()=>{
+   const price=selectedPayment();
+   if(!price)return;
+   const cash=methodField.value==="DINHEIRO";
+   editor.querySelectorAll("[data-customer-total]").forEach(el=>el.textContent=money(price.total));
+   form.querySelector("[data-fee]").textContent=money(price.fee);
+   form.querySelector("[data-payment-note]").textContent=!p?"Somente simulação. Nenhuma cobrança será gerada.":cash
+    ?"Receba "+money(price.total)+" em dinheiro do cliente. Faça o repasse de "+money(price.checkoutTotal)+" via PIX em Meus Fretes. Não cobre o PIX do cliente."
+    :methodField.value==="CARTAO"?"Pagamento à vista no ambiente seguro do Asaas.":"O cliente paga pelo PIX do Asaas.";
+   form.querySelector('[type=submit]').textContent=!p?"Pagamento indisponível":cash?"Gerar PIX de repasse":"Continuar para pagamento";
+ };
+ methodField.onchange();
  const proof=editor.querySelector("[data-proof]");
  proof.querySelector("button").onclick=()=>proof.close();
  form.querySelector("[data-preview]").onclick=()=>{
@@ -831,7 +852,7 @@ function editPosting(option,args){
      "Remetente: "+(data.get("sender_name")||"—")+" · "+cep(args.origin),
      "Destinatário: "+(data.get("recipient_name")||"—")+" · "+cep(args.destination),
      data.get("invoice")||"Declaração de conteúdo","Valor declarado: "+money(args.declaredValue),
-     "Frete: "+money(option.total),p?"Taxa PIX: "+money(p.fee):"",p?"Total: "+money(p.total):blocked].join("\n");
+     "Frete: "+money(option.total),payments?wlPaymentLabel(methodField.value)+" · Tarifa: "+money(selectedPayment().fee):"",payments?"Total: "+money(selectedPayment().total):blocked].join("\n");
    proof.showModal();
  };
  const box=form.querySelector("[data-items]");
@@ -873,18 +894,23 @@ function editPosting(option,args){
    const invoice=data.get("invoice");
    const items=invoice?undefined:[...box.children].map(row=>Object.fromEntries([...row.querySelectorAll("input")].map(i=>[i.name,i.value])));
    if(!invoice&&sum()!==Math.round(p.declared*100))return msg.textContent="A soma dos itens deve ser igual ao valor declarado.";
-   if(!confirm("Gerar PIX real de "+money(p.total)+" para "+option.carrier+"? A postagem será solicitada automaticamente após o pagamento."))return;
+   const method=methodField.value;
+   const {total,checkoutTotal}=selectedPayment();
+   const question=method==="DINHEIRO"
+     ?"Confirma que recebeu "+money(total)+" em dinheiro e deseja gerar o repasse PIX de "+money(checkoutTotal)+"?"
+     :"Gerar cobrança real de "+money(total)+" por "+wlPaymentLabel(method)+" para "+option.carrier+"?";
+   if(!confirm(question+" A emissão depende da confirmação do Asaas."))return;
    const btn=form.querySelector('[type=submit]');
-   btn.disabled=back.disabled=state.submittingPosting=true;
-   msg.textContent="Preparando o PIX…";
+   btn.disabled=back.disabled=methodField.disabled=state.submittingPosting=true;
+   msg.textContent="Preparando pagamento…";
    try{
-     const r=await api("/api/wl/postings",{method:"POST",body:JSON.stringify({id:p.id,total:p.total,
+     const r=await api("/api/wl/postings",{method:"POST",body:JSON.stringify({id:p.id,method,total,checkoutTotal,
        sender:read("sender"),recipient:read("recipient"),invoice,items})});
      state.currentFrete=r.id;
      resetFrete();
      activate("fretes");
    }catch(error){msg.textContent=error.message;}
-   finally{btn.disabled=back.disabled=state.submittingPosting=false;}
+   finally{btn.disabled=back.disabled=methodField.disabled=state.submittingPosting=false;}
  };
 }
 function resetFrete(){
@@ -896,18 +922,18 @@ function resetFrete(){
  $("#quoteComparisonStatus").textContent="";
  $("#quoteResults").replaceChildren();
  $("#dimensionTotal").textContent="45 cm";
- $("#freteSearch").value=$("#freteFilter").value="";
+ $("#freteSearch").value=$("#freteFilter").value=$("#fretePayment").value="";
  state.scan="";state.freightPage=0;
  quoteView(true);
 }
-const freightLabels={CREATING:"Preparando PIX",WAITING:"Aguardando PIX",VERIFY:"Conferindo recebimento",SENDING:"Pago · em emissão",
- CART:"Cliente pagou · etiqueta pendente",ISSUED:"Etiqueta disponível",CANCELED:"Cancelado",EXPIRED:"PIX expirado",REVIEW:"Conferência Postal · não repita a operação"};
+const freightLabels={CREATING:"Preparando pagamento",WAITING:"Aguardando pagamento",VERIFY:"Conferindo recebimento",SENDING:"Pago · em emissão",
+ CART:"Cliente pagou · etiqueta pendente",ISSUED:"Etiqueta disponível",CANCELED:"Cancelado",EXPIRED:"Pagamento expirado",REVIEW:"Conferência Postal · não repita a operação"};
 const processing=["CREATING","VERIFY","SENDING","CART"];
 function renderFretes(){
- const filter=$("#freteFilter").value;
+ const filter=$("#freteFilter").value,method=$("#fretePayment").value;
  const query=$("#freteSearch").value.toLowerCase().trim();
  const rows=(state.freights||[]).filter(r=>
-   (!filter||filter===r.status||(filter==="processing"&&processing.includes(r.status))||(filter==="closed"&&["CANCELED","EXPIRED"].includes(r.status)))&&
+   (!method||r.method===method)&&(!filter||filter===r.status||(filter==="processing"&&processing.includes(r.status))||(filter==="closed"&&["CANCELED","EXPIRED"].includes(r.status)))&&
    [r.id,r.tracking,r.recipient,r.service].join(" ").toLowerCase().includes(query));
  const page=state.freightPage||0;
  $("#ordersPendingCount").textContent=rows.filter(r=>r.status==="WAITING").length;
@@ -915,7 +941,7 @@ function renderFretes(){
  $("#ordersCommissionTotal").textContent=money(rows.reduce((n,r)=>n+Number(r.commission||0),0));
  $("#prevFrete").disabled=!page;
  $("#nextFrete").disabled=state.freights?.length!==50;
- $("#freteInfo").textContent="Página "+(page+1)+" · "+rows.length+" frete(s) · "+(state.freights||[]).filter(r=>r.status==="WAITING").length+" PIX pendente(s)";
+ $("#freteInfo").textContent="Página "+(page+1)+" · "+rows.length+" frete(s) · "+(state.freights||[]).filter(r=>r.status==="WAITING").length+" pagamento(s) pendente(s)";
  const link=(url,label,cls="ghost")=>url?'<a class="'+cls+'" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+label+'</a>':"";
  $("#postingHistory").innerHTML=rows.map(r=>`<article class="order-card ${state.currentFrete===r.id?"wl-current":""}">
    <div class="order-top"><div><div class="order-id">#${esc(r.id.slice(0,8).toUpperCase())} · ${esc(new Date(r.created_at).toLocaleString("pt-BR"))}</div>
@@ -923,10 +949,11 @@ function renderFretes(){
    <span class="order-status">${esc(freightLabels[r.status]||r.status)}</span></div>
    <div class="order-metrics"><div><span>Total cliente</span><strong>${money(r.total)}</strong></div>
    ${state.account.role==="WL_MASTER"?'<div><span>Sua receita</span><strong>'+money(r.commission)+'</strong></div>':'<div><span>Prazo</span><strong>'+esc(r.days||"—")+'</strong></div>'}
-   <div><span>Pagamento</span><strong>PIX</strong></div><div><span>Rastreio</span><strong>${esc(r.tracking||"—")}</strong></div></div>
+   <div><span>Pagamento</span><strong>${wlPaymentLabel(r.method)}</strong></div><div><span>Rastreio</span><strong>${esc(r.tracking||"—")}</strong></div></div>
+   ${r.method==="DINHEIRO"&&r.status==="WAITING"?"<p>Repasse via PIX de "+money(r.remittance)+". Não cobre novamente do cliente.</p>":""}
    ${r.status==="CART"?"<p>"+(r.pdf_ready?"Etiqueta disponível. Aguardando rastreio.":r.provider_paid===true?"Postagem paga. Aguardando a etiqueta.":r.provider_paid===false?"Pagamento da postagem pendente. Não cobre o cliente novamente.":"Confirmando a postagem com a transportadora. Não repita o pagamento.")+"</p>":""}
    <div class="order-bottom"><span>${r.status==="WAITING"?"Após o pagamento, aguarde a confirmação automática nesta tela.":esc(freightLabels[r.status]||r.status)}</span>
-   <div class="order-actions wl-actions">${link(r.url,"Abrir PIX no Asaas","primary")}${link(r.receipt,"Imprimir comprovante 80 mm")}${link(r.label,r.can_fetch&&!r.pdf_ready?"Buscar etiqueta":"Imprimir etiqueta")}${link(r.declaration,"Imprimir declaração de conteúdo")}</div></div>
+   <div class="order-actions wl-actions">${link(r.url,r.method==="DINHEIRO"?"Pagar repasse PIX":r.method==="CARTAO"?"Pagar com cartão":"Abrir PIX no Asaas","primary")}${link(r.receipt,"Imprimir comprovante 80 mm")}${link(r.label,r.can_fetch&&!r.pdf_ready?"Buscar etiqueta":"Imprimir etiqueta")}${link(r.declaration,"Imprimir declaração de conteúdo")}</div></div>
    ${r.invoice?"<small>Envio com NF-e</small>":r.label&&!r.declaration?"<small>Declaração ainda não disponibilizada pela transportadora.</small>":""}</article>`).join("")||'<div class="empty">Nenhum frete encontrado nesta página.</div>';
 }
 async function loadPostings(){
@@ -945,7 +972,7 @@ $("#postingRefresh").onclick=loadPostings;
 document.addEventListener("visibilitychange",()=>{
  if(state.screen==="fretes"&&!document.hidden)void loadPostings();
 });
-$("#freteSearch").oninput=$("#freteFilter").onchange=renderFretes;
+$("#freteSearch").oninput=$("#freteFilter").onchange=$("#fretePayment").onchange=renderFretes;
 $("#newFrete").onclick=()=>{if(!state.submittingPosting){resetFrete();activate("quotes");}};
 $("#prevFrete").onclick=()=>{state.freightPage=Math.max(0,(state.freightPage||0)-1);loadPostings();};
 $("#nextFrete").onclick=()=>{state.freightPage=(state.freightPage||0)+1;loadPostings();};

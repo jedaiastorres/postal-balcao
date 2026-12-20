@@ -12,8 +12,8 @@
   <script defer src="/branding.js"></script>
   <script defer src="/interline-network.js?v=1.1.0"></script>
   <script defer src="/fiscal_document.js?v=1.17.0"></script>
-  <script defer src="/white-label.js?v=2.0.1"></script>
-  <script defer src="/wl-panel.js?v=1.0.0"></script>
+  <script defer src="/white-label.js?v=2.1.0"></script>
+  <script defer src="/wl-panel.js?v=1.1.0"></script>
 </head>
 <body>
   <div id="errorPanel" role="alert" aria-live="assertive" class="alert hidden"></div>
@@ -120,7 +120,7 @@
               <label class="analytics-global-filter">Ponto<select id="analyticsStore"><option value="">Todos os pontos</option></select></label>
               <label>Transportadora<select id="analyticsCarrier"><option value="">Todas</option></select></label>
               <label>Serviço<select id="analyticsService"><option value="">Todos</option></select></label>
-              <label>Pagamento<select id="analyticsPayment"><option value="">Todos</option><option value="PIX">PIX</option></select></label>
+              <label>Pagamento<select id="analyticsPayment"><option value="">Todos</option><option value="PIX">PIX</option><option value="CARTAO">Cartão de crédito</option><option value="DINHEIRO">Dinheiro</option></select></label>
             </div>
           </div>
 
@@ -410,7 +410,7 @@
 <div class="orders-filters">
 <input type="search" id="freteSearch" placeholder="Buscar rastreio, nome ou pedido nesta página">
 <select id="freteFilter"><option value="">Todos os status</option><option value="WAITING">Aguardando pagamento</option><option value="processing">Em processamento</option><option value="ISSUED">Etiqueta disponível</option><option value="REVIEW">Revisão necessária</option><option value="closed">Cancelado ou expirado</option></select>
-<select aria-label="Pagamento"><option>PIX</option></select><button class="ghost" id="clearOrderFilters">Limpar</button></div>
+<select id="fretePayment" aria-label="Pagamento"><option value="">Todos os pagamentos</option><option value="PIX">PIX</option><option value="CARTAO">Cartão de crédito</option><option value="DINHEIRO">Dinheiro</option></select><button class="ghost" id="clearOrderFilters">Limpar</button></div>
           <div class="section-head"><p id="freteInfo" role="status"></p><button class="ghost" type="button" id="postingRefresh">Atualizar</button></div>
           <div id="postingHistory" class="list"></div>
           <div class="section-head"><button class="ghost" type="button" id="prevFrete" disabled>Anterior</button><button class="ghost" type="button" id="nextFrete" disabled>Próxima</button></div>
@@ -475,7 +475,7 @@
       <section class="tab-panel hidden" data-panel="finance">
 <div class="orders-head"><div><div class="eyebrow">RECEBIMENTOS DO PONTO</div><h1>Conta Asaas para receber sua parte</h1></div></div><article class="form-panel"><h2>Carteira Asaas</h2>
           <p id="walletStatus">Verificando configuração...</p>
-          <div class="finance-note"><strong>Postagens integradas</strong><p>Após a habilitação, a Postal recebe o PIX e a carteira da transportadora recebe a comissão integrada. O acerto com o ponto é interno. A rede compartilhada continua em simulação.</p></div>
+          <div class="finance-note"><strong>Postagens integradas</strong><p>No PIX e no cartão, a carteira da transportadora recebe a comissão e acerta com o ponto. Em dinheiro, o vendedor retém sua parte e repassa o restante via PIX. A etiqueta depende da confirmação do Asaas. A rede compartilhada continua em simulação.</p></div>
         </article>
       </section>
       <section class="tab-panel hidden" data-panel="cash">
@@ -504,13 +504,13 @@
             <label class="cash-custom-date hidden">Até<input id="cashAnalyticsTo" type="date" /></label>
             <label class="analytics-global-filter">Ponto<select id="cashAnalyticsStore"><option value="">Toda a rede</option></select></label>
             <label>Transportadora<select id="cashAnalyticsCarrier"><option value="">Todas</option></select></label>
-            <label>Pagamento<select id="cashAnalyticsPayment"><option value="">Todos</option><option value="PIX">PIX</option></select></label>
+            <label>Pagamento<select id="cashAnalyticsPayment"><option value="">Todos</option><option value="PIX">PIX</option><option value="CARTAO">Cartão de crédito</option><option value="DINHEIRO">Dinheiro</option></select></label>
           </div>
         </div>
         <div class="cards-4">
           <article class="metric-card"><span>Ganhos totais</span><strong id="cashTotalEarnings">R$ 0,00</strong><small>Comissão da transportadora</small></article>
           <article class="metric-card"><span>Receita do ponto</span><strong id="cashSalesEarnings">R$ 0,00</strong><small>Receita do ponto nas vendas pagas</small></article>
-          <article class="metric-card"><span>Faturamento</span><strong id="cashExtraEarnings">R$ 0,00</strong><small>Fretes pagos sem tarifa PIX</small></article>
+          <article class="metric-card"><span>Faturamento</span><strong id="cashExtraEarnings">R$ 0,00</strong><small>Fretes pagos sem tarifas de pagamento</small></article>
           <article class="metric-card"><span>Postagens</span><strong id="cashPendingRemittance">R$ 0,00</strong><small>Fretes com pagamento confirmado</small></article>
         </div>
         <div class="analytics-grid cash-chart-grid">

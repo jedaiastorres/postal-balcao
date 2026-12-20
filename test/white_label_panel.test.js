@@ -39,6 +39,7 @@ test("estoque e caixa usam a empresa autenticada, o ponto e apenas vendas concil
  const range={from:"2026-12-19",to:"2026-12-19"};
  const result=await panel.report(db,a,range);
  assert.equal(result.rows.length,1);
+ assert.equal(result.rows[0].method,"PIX");
  assert.equal(Number(result.rows[0].gross),100);
  assert.equal(Number(result.rows[0].earnings),15);
  assert.equal((await panel.report(db,a,{...range,point:q})).rows.length,0);

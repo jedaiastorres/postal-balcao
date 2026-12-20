@@ -2633,17 +2633,17 @@ function renderWhiteLabels(){
         <div><h4>${escapeHtml(carrier.brandName)}</h4><small>${escapeHtml(carrier.code)} · ${escapeHtml(carrier.baseCity)}/${escapeHtml(carrier.baseState)}</small></div>
         <span class="white-label-dot" style="background:${primary}"></span>
       </div>
-      <div class="white-label-status">${carrier.postingPix?"PIX integrado habilitado":carrier.operationalEnabled?"Operação liberada · financeiro bloqueado":"Configuração e cotações · operação pendente"}</div>
+      <div class="white-label-status">${carrier.postingPix?"Pagamentos integrados habilitados":carrier.operationalEnabled?"Operação liberada · financeiro bloqueado":"Configuração e cotações · operação pendente"}</div>
       <small>CNPJ: ${escapeHtml(carrier.cnpj)} · Contato: ${escapeHtml(carrier.adminName)}</small>
       <small>Remuneração Postal: <strong>${escapeHtml(fees)}</strong></small>
       <small>Fretes integrados · pontos e portal do cliente: ${Number(carrier.integratedCommissionPercent||0).toLocaleString("pt-BR",{maximumFractionDigits:2})}%</small>
       <small>Venda direta do MASTER em fretes integrados: ${Number(state.config.commissionPercent).toLocaleString("pt-BR")}%</small>
       <small>Asaas: ${carrier.asaasWalletId?"Wallet cadastrada":"Carteira pendente"}</small>
-      <small>${carrier.postingPix?"Emissão após recebimento do PIX":"Postagem integrada com PIX desativada"}</small>
+      <small>${carrier.postingPix?"PIX, cartão e dinheiro com repasse via PIX":"Pagamentos integrados desativados"}</small>
       <div class="white-label-actions">
         <button class="primary" type="button" data-operational-white-label="${escapeHtml(carrier.id)}">${carrier.operationalEnabled?"Pausar novas operações":"Liberar operação sem financeiro"}</button>
         <button class="ghost" type="button" data-wallet-check="${escapeHtml(carrier.id)}">Conferir carteira sem ativar</button>
-        <button class="ghost" type="button" data-posting-pix="${escapeHtml(carrier.id)}" ${carrier.operationalEnabled?"":"disabled"}>${carrier.postingPix?"Pausar PIX e emissão":"Validar carteira e liberar PIX"}</button>
+        <button class="ghost" type="button" data-posting-pix="${escapeHtml(carrier.id)}" ${carrier.operationalEnabled?"":"disabled"}>${carrier.postingPix?"Pausar pagamentos e emissão":"Validar carteira e liberar pagamentos"}</button>
         <button class="ghost" type="button" data-edit-white-label="${escapeHtml(carrier.id)}">Editar cadastro</button>
         <button class="primary" type="button" data-provision-white-label="${escapeHtml(carrier.id)}">Gerar / redefinir acesso</button>
         <a class="ghost link-like" href="/wl/${encodeURIComponent(carrier.code)}" target="_blank" rel="noopener">Abrir painel</a>
@@ -2660,7 +2660,7 @@ function renderWhiteLabels(){
   host.querySelectorAll("[data-posting-pix]").forEach(btn=>btn.onclick=async()=>{
     const c=carriers.find(x=>x.id===btn.dataset.postingPix);
     const enabled=!c.postingPix;
-    if(!confirm(c.brandName+" — "+(enabled?"Autorizar PIX real, split de comissão de "+c.integratedCommissionPercent+"% e emissão após pagamento confirmado?":"Pausar novas cobranças e emissões? Pagamentos pendentes poderão exigir conferência.")))return;
+    if(!confirm(c.brandName+" — "+(enabled?"Autorizar PIX, cartão e dinheiro com repasse por PIX? Comissão de "+state.config.commissionPercent+"% na venda direta e "+c.integratedCommissionPercent+"% na venda por ponto. Em dinheiro, o vendedor retém sua parte e faz o repasse por PIX. A emissão exige confirmação do Asaas.":"Pausar novas cobranças e emissões? Pagamentos pendentes poderão exigir conferência.")))return;
     btn.disabled=true;
     try{
       await api("/api/admin/white-label-carriers/"+c.id+"/posting-pix",{method:"PATCH",
@@ -2676,7 +2676,7 @@ function renderWhiteLabels(){
     const target=history.querySelector("div");
     try{
       const rows=await api("/api/admin/wl-postings");
-      target.innerHTML=rows.map(r=>`<p><strong>${escapeHtml(r.brand_name)} · ${money(r.total)}</strong> · ${escapeHtml(r.status)}
+      target.innerHTML=rows.map(r=>`<p><strong>${escapeHtml(r.brand_name)} · ${money(r.total)}</strong> · ${escapeHtml(r.method||"PIX")} · ${escapeHtml(r.status)}
         <br>Pedido ${escapeHtml(r.id)} · Asaas ${escapeHtml(r.checkout_id||"—")} · Carrinho ${escapeHtml(r.cart_id||"—")}
         <br>Comissão WL ${money(r.allocation.whiteLabelShare)} · parte do ponto ${money(r.allocation.pointShare)}</p>`).join("")||"Ainda não há postagens.";
     }catch(e){target.textContent=e.message;}

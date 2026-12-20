@@ -167,3 +167,90 @@ test("venda direta WL revalida 20% antes e depois do PIX simulado com contrato d
  assert.equal(carts,1);
  assert.equal(Number((await system.list(wl))[0].commission),20);
 });
+
+test("cartão exige confirmação, valor líquido, carteira e split consistentes",()=>{
+ const s={id:"123",method:"CARTAO",wallet,rate,total:105};
+ const paid={...payment,billingType:"CREDIT_CARD",value:105,status:"CONFIRMED",
+   split:[{...payment.split[0],status:"AWAITING_CREDIT"}]};
+ assert.ok(postings.verified(paid,s,"chk"));
+ assert.ok(postings.verified({...paid,status:"RECEIVED"},s,"chk"));
+ for(const diff of [{billingType:"PIX"},{status:"PENDING"},{status:"AUTHORIZED"},{value:104.99},
+    {netValue:99.99},{chargeback:{}},{externalReference:"other"},{deleted:true},{refunds:[{}]},
+    {split:[]},{split:[{...paid.split[0],status:"BLOCKED"}]},{split:[{...paid.split[0],walletId:id()}]}])
+   assert.equal(postings.verified({...paid,...diff},s,"chk"),false);
+});
+
+test("checkout hospedado aceita cartão de crédito à vista com taxa do Balcão",async()=>{
+ const context={module:{exports:{}},process:{env:{APP_PUBLIC_URL:"https://example.invalid",ASAAS_API_KEY:"mock"}},require,AbortSignal,
+   fetch:async(url,opts)=>{
+     context.body=JSON.parse(opts.body);
+     return {ok:true,headers:{get:()=>"application/json"},json:async()=>({id:"fake"})};
+   }};
+ require("node:vm").runInNewContext(require("node:fs").readFileSync(require.resolve("../asaas"),"utf8"),context);
+ const gateway=context.module.exports;
+ await gateway.createCheckout({orderId:"abc",billingType:"CARTAO",whiteLabelCode:"MFEXPRESS",amount:100,partnerCommission:20,partnerWalletId:wallet});
+ assert.deepEqual(context.body.billingTypes,["CREDIT_CARD"]);
+ assert.deepEqual(context.body.chargeTypes,["DETACHED"]);
+ assert.equal(context.body.items[0].value,gateway.grossUp(100,"CARTAO").grossAmount);
+ assert.equal(context.body.splits[0].fixedValue,20);
+});
+
+test("cartão e dinheiro em ponto e MASTER só emitem após confirmação válida, uma única vez",async t=>{
+ const db=new PGlite();
+ t.after(()=>db.close());
+ await db.exec(`CREATE TABLE white_label_carriers(id UUID PRIMARY KEY,cnpj TEXT,asaas_wallet_id TEXT,integrated_commission_percent numeric,operational_enabled boolean,status text);
+ CREATE TABLE wl_points(id uuid,carrier_id uuid,active boolean,unique(carrier_id,id));
+ CREATE TABLE wl_clients(id uuid,carrier_id uuid,point_id uuid,active boolean);`);
+ await postings.init({query:sql=>db.exec(sql)});
+ await db.query("INSERT INTO wl_points VALUES($1,$2,true)",[point,carrier]);
+ const c=(await db.query("INSERT INTO white_label_carriers(id,cnpj,asaas_wallet_id,integrated_commission_percent,operational_enabled,status,posting_pix) VALUES($1,$2,$3,20,true,'DRAFT',true) RETURNING *",[carrier,cnpj,wallet])).rows[0];
+ const wl={carrier:c,account:{id:id(),role:"WL_MASTER"}};
+ let checkout,paid,cartCount=0;
+ const asaas={
+   grossUp:(base,m)=>({grossAmount:base+(m==="CARTAO"?5:2)}),
+   createCheckout:async data=>{
+     const grossAmount=asaas.grossUp(data.amount,data.billingType).grossAmount;
+     checkout={...data,id:id(),url:"https://example.invalid",grossAmount};
+     return checkout;
+   },
+   asaasFetch:async url=>url.startsWith("/accounts?")?{data:[{walletId:wallet,cpfCnpj:cnpj}]}:{data:[paid]}
+ };
+ const system=postings.create({pool:db,ready:()=>true,asaas,quote:async()=>[rate],parseCart:r=>r,
+   provider:async()=>({data:{cartId:++cartCount,ready:false}})});
+ for(const [method,unit,total,amount,split] of [["CARTAO",point,105,100,20],["DINHEIRO",point,102,90,10],["DINHEIRO",null,102,80,0]]){
+   const before=cartCount;
+   const offer=system.offer(wl,args,{total:100,partnerShare:20,source:"INTEGRATED"},rate,unit,null,unit?50:0,20);
+   const body={id:offer.id,method,total,checkoutTotal:offer.payments[method].checkoutTotal,sender:party,recipient:party,description:"livro"};
+   assert.equal(offer.payments[method].total,total);
+   await assert.rejects(system.checkout(wl,{...body,method:"BOLETO"}));
+   await assert.rejects(system.checkout(wl,{...body,total:total-1}));
+   if(method==="DINHEIRO")await assert.rejects(system.checkout(wl,{...body,checkoutTotal:1}));
+   await system.checkout(wl,body);
+   assert.equal(checkout.amount,amount);
+   assert.equal(checkout.partnerCommission,split);
+   assert.equal(checkout.billingType,method==="CARTAO"?"CARTAO":"PIX");
+   assert.equal(checkout.grossAmount,body.checkoutTotal);
+   const row=async()=>(await system.list(wl,0,offer.id))[0];
+   assert.equal((await row()).method,method);
+   paid={...payment,id:id(),externalReference:offer.id,checkoutSession:checkout.id,status:"PENDING",
+     billingType:method==="CARTAO"?"CREDIT_CARD":"PIX",value:checkout.grossAmount,netValue:amount,
+     split:split?[{walletId:wallet,status:"DONE",fixedValue:split}]:[]};
+   await system.event(checkout.id,"CHECKOUT_PAID");await system.worker();
+   assert.equal(cartCount,before);
+   assert.equal((await row()).receipt,null);
+   paid.status=method==="CARTAO"?"CONFIRMED":"RECEIVED";
+   await system.worker();await system.event(checkout.id,"CHECKOUT_PAID");await system.worker();
+   assert.equal(cartCount,before+1);
+   assert.ok((await row()).receipt);
+   assert.equal(Number((await row()).total),total);
+ }
+});
+
+test("sem financeiro há apenas prévias sem autorização de cobrança",async()=>{
+ const system=postings.create({asaas:require("../asaas"),ready:()=>true});
+ const wl={carrier:{id:carrier,operational_enabled:true,asaas_wallet_id:wallet,posting_pix:false},account:{id:id(),role:"WL_MASTER"}};
+ const offer=system.offer(wl,args,{total:100,partnerShare:20,source:"INTEGRATED"},rate,null,null,0,20);
+ assert.equal(offer.id,undefined);
+ assert.deepEqual(Object.keys(offer.payments),["PIX","CARTAO","DINHEIRO"]);
+ await assert.rejects(system.checkout(wl,{method:"CARTAO",id:id()}),/Cotação expirada/);
+});

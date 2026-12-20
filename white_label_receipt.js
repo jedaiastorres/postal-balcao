@@ -34,7 +34,8 @@ async function receipt(row,brand){
  add("Valor declarado: "+money(s.args.declaredValue));
  add(s.invoice?"NF-e: "+s.invoice:"Declaração de conteúdo",8);
  add("Frete: "+money(s.rate.precoVenda));
- add("Tarifa PIX: "+money(s.total-s.rate.precoVenda));
+ add("Pagamento: "+({DINHEIRO:"Dinheiro",CARTAO:"Cartão de crédito",PIX:"PIX"}[s.method]||"PIX"));
+ add("Tarifa de pagamento: "+money(s.total-s.rate.precoVenda));
  add("Total pago: "+money(s.total),12,true);
  add(row.status==="ISSUED"?"Rastreio: "+row.tracking:"Etiqueta ainda não liberada",10,true);
  add("Não comprova a coleta ou a entrega da encomenda.",8);

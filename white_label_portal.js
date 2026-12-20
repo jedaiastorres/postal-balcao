@@ -649,7 +649,8 @@ function register({app,db,requireAuth,requireRole,signSession,verifySession,
         if(option.source==="INTEGRATED"){
           const i=networkOptions.findIndex(item=>item.id===option.id);
           const offer=wlPostings?.offer(req.wl,args,option,integrated.priced?.[i],pointId,clientId,pointId?commission:0,integrated.quotePercent);
-          if(offer)shown.posting=offer;
+          if(offer?.id)shown.posting=offer;
+          else if(offer?.payments)shown.paymentPreview=offer.payments;
         }
         return shown;
       });

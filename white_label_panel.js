@@ -43,7 +43,7 @@ async function report(pool,carrier,q){
  const result=await pool.query(`SELECT (w.paid_at AT TIME ZONE 'America/Sao_Paulo')::date::text AS day,
    w.snapshot->'allocation'->>'carrier' AS carrier,w.snapshot->'allocation'->>'name' AS service,
    w.snapshot->'recipient'->>'city' AS city,p.name AS point,w.status,
-   w.snapshot->'sender'->>'name' AS customer,count(*)::int AS count,
+   w.snapshot->'sender'->>'name' AS customer,COALESCE(w.snapshot->>'method','PIX') AS method,count(*)::int AS count,
    sum((w.snapshot->'rate'->>'precoVenda')::numeric) AS gross,
    sum((w.snapshot->'allocation'->>'masterShare')::numeric) AS earnings,
    sum((w.snapshot->'allocation'->>'pointShare')::numeric) AS share
@@ -51,7 +51,7 @@ async function report(pool,carrier,q){
    WHERE w.carrier_id=$1 AND w.payment_id IS NOT NULL AND w.paid_at >= ($2::date::timestamp AT TIME ZONE 'America/Sao_Paulo')
    AND w.paid_at < (($3::date+1)::timestamp AT TIME ZONE 'America/Sao_Paulo')
    AND ($4::uuid IS NULL OR w.point_id=$4)
-   GROUP BY 1,2,3,4,5,6,7 ORDER BY 1 DESC`,[carrier,q.from,q.to,q.point||null]);
+   GROUP BY 1,2,3,4,5,6,7,8 ORDER BY 1 DESC`,[carrier,q.from,q.to,q.point||null]);
  return {rows:result.rows};
 }
 function register({app,pool,authenticate,wlMaster,password,operational,safeError,lookupFiscalDocument}){
