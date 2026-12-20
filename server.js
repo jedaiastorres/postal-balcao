@@ -20,6 +20,7 @@ const publicQuote = require("./public_quote");
 const custody = require("./custody");
 const quotePricing = require("./quote_pricing");
 const sync = require("./shipment_sync");
+const pendingLabels=require("./pending_labels");
 const shipmentCorrections = require("./shipment_corrections");
 const providerServiceMapping = require("./provider_service_mapping");
 const whiteLabel = require("./white_label");
@@ -1010,9 +1011,9 @@ function shipmentFromProviderCart(cart, expectedVolumeCount = 1) {
 
 async function readShippingPdf(raw){
   const url=new URL(raw);
-  if(url.protocol!=="https:"||!url.href.startsWith(API_URL+"/package/"))throw Error("Documento fora da integração.");
+  if(url.protocol!=="https:"||!url.href.startsWith(API_URL+"/package/"))throw Object.assign(Error("Documento fora da integração."),{code:"PDF_ORIGIN"});
   const response=await fetch(url,{headers:providerHeaders(),redirect:"error",signal:AbortSignal.timeout(30000)});
-  if(!response.ok)throw Error("Documento ainda indisponível.");
+  if(!response.ok)throw Object.assign(Error("Documento ainda indisponível."),{httpStatus:response.status});
   const bytes=Buffer.from(await response.arrayBuffer());
   if(bytes.subarray(0,5).toString()!=="%PDF-")throw Error("Aguardando PDF.");
   return bytes;
@@ -1021,18 +1022,26 @@ async function readShippingPdf(raw){
 async function materializeCart(cart,expected=1){
   const shipment=shipmentFromProviderCart(cart,expected);
   if(shipment.ready||shipment.providerPaid===false||!shipment.cartId)return shipment;
-  const urls=new Set(shipment.volumes.filter(v=>!v.trackingCode).map(v=>v.labelA4Url||v.labelA6Url).filter(Boolean));
-  let found=false;
-  for(const url of urls){
-    try{await readShippingPdf(url);found=true;}catch{}
-  }
-  if(!found)return shipment;
-  const result=await providerFetch("/cart/"+encodeURIComponent(shipment.cartId),{method:"GET",timeout:30000});
-  const fresh=result.data?.data||result.data;
-  if(String(fresh?.id)!==String(shipment.cartId))throw Error("Carrinho divergente.");
+  const pdf=await pendingLabels.collectLabels(shipment,expected,readShippingPdf);
+  if(!pdf)return shipment;
+  shipment.pdfReady=true;
+  const result=await providerFetch("/cart/"+encodeURIComponent(shipment.cartId),{method:"GET",timeout:30000}).catch(()=>null);
+  const fresh=result?.data?.data||result?.data;
+  if(!fresh||String(fresh.id)!==String(shipment.cartId))return shipment;
   const next=shipmentFromProviderCart(fresh,expected);
   if(next.providerPaid==null)next.providerPaid=shipment.providerPaid;
-  return next;
+  return next.ready||next.providerPaid===false?next:shipment;
+}
+
+// Consulta somente o carrinho já vinculado pelo servidor ao pedido autenticado.
+async function fetchExistingLabels(cartId,count=1){
+  const result=await providerFetch("/cart/"+encodeURIComponent(cartId),{method:"GET",timeout:30000});
+  const cart=result.data?.data||result.data;
+  if(!cartId||String(cart?.id)!==String(cartId)||result.data?.error)throw Error("Carrinho divergente.");
+  const shipment=shipmentFromProviderCart(cart,count);
+  const pdf=await pendingLabels.collectLabels(shipment,count,readShippingPdf);
+  if(!pdf)throw Object.assign(Error("A transportadora ainda não disponibilizou a etiqueta. Não pague novamente."),{status:503});
+  return pdf;
 }
 
 async function refreshShipmentFromProvider(order) {
@@ -1532,6 +1541,8 @@ function publicOrder(order) {
     recipient: order.recipient || {},
     items: order.items || [],
     invoiceNumber: order.invoice_number || "",
+    canFetchLabel:pendingLabels.eligible(order),
+    pendingPdfReady:pendingLabels.available(order),
     declarationAvailable:sync.declarationUrls(order).length>0,
     packageData: safePackageData,
     trackingCode: order.tracking_code || "",
@@ -4280,7 +4291,7 @@ interlineApi.install({
 // Portal independente com cookies, contas e isolamento próprios de White Label.
 const wlPostings=require("./white_label_postings").create({
   pool:db.pool,asaas,provider:providerFetch,parseCart:shipmentFromProviderCart,
-  readLabel:readShippingPdf,
+  readLabel:readShippingPdf,fetchExistingLabels,
   refreshCart:async(raw,id)=>{
     await sync.enrichCart(raw,id,providerFetch);
     return materializeCart(raw);
@@ -5592,6 +5603,12 @@ app.get("/api/orders/:id/labels", requireAuth, requireRole("ADMIN","STORE_OWNER"
   try{
     const order=await db.getOrder(req.params.id,scopeForUser(req.user));
     if(!order) return res.status(404).json({error:"Frete não encontrado."});
+    if(pendingLabels.eligible(order)){
+      const pdf=await fetchExistingLabels(order.conect_cart_id,Number(order.package_count||1));
+      res.setHeader("Cache-Control","private,no-store");
+      res.setHeader("Content-Disposition",'inline; filename="etiqueta-'+order.id.slice(0,8)+'.pdf"');
+      return res.type("application/pdf").send(pdf);
+    }
     if(!["LABEL_AVAILABLE","LABEL_AVAILABLE_SIMULATED"].includes(order.status)){
       return res.status(409).json({error:"As etiquetas deste envio ainda não estão disponíveis."});
     }
@@ -5600,6 +5617,7 @@ app.get("/api/orders/:id/labels", requireAuth, requireRole("ADMIN","STORE_OWNER"
     res.setHeader("Content-Disposition",'inline; filename="etiquetas-'+String(order.id).slice(0,8)+'.pdf"');
     res.send(pdf);
   }catch(error){
+    if(error.status===503)return res.status(503).json({error:"A transportadora ainda não liberou a etiqueta. A consulta automática continuará. Não pague novamente."});
     console.error("order labels error:",error.message);
     res.status(500).json({error:"Não foi possível montar as etiquetas deste envio."});
   }

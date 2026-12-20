@@ -46,7 +46,7 @@ function verified(p,s,checkout){
    !["CANCELLED","CANCELED","REFUSED","BLOCKED","REFUNDED"].includes(splits[0].status)
    :splits.length===0;
 }
-function create({pool,asaas,ready,quote,provider,parseCart,readLabel,refreshCart}){
+function create({pool,asaas,ready,quote,provider,parseCart,readLabel,refreshCart,fetchExistingLabels}){
  // Short-lived opaque offers. Losing this cache only requires a new quotation.
  const offers=new Map();
  function offer(wl,args,option,rate,pointId,clientId,commission){
@@ -157,7 +157,7 @@ function create({pool,asaas,ready,quote,provider,parseCart,readLabel,refreshCart
    const label=https(cart.labelA6Url)||https(cart.labelA4Url);
    const done=cart.ready&&label&&cart.providerPaid!==false;
    await pool.query(`UPDATE wl_postings SET status=$2,cart_id=$3,tracking=$4,label=$5,provider_paid=COALESCE($8,provider_paid),declaration_url=COALESCE($7,declaration_url),updated_at=now()
-     WHERE id=$1 AND status=$6`,[id,done?"ISSUED":"CART",String(cart.cartId),cart.trackingCode||"",done?label:null,from,https(cart.declarationUrl)||null,done?true:cart.providerPaid??null]);
+     WHERE id=$1 AND status=$6`,[id,done?"ISSUED":"CART",String(cart.cartId),cart.trackingCode||"",done?label:cart.pdfReady?https(cart.volumes?.[0]?.printUrl):null,from,https(cart.declarationUrl)||null,done?true:cart.providerPaid??null]);
  }
  let running=false;
  async function worker(){
@@ -198,23 +198,28 @@ function create({pool,asaas,ready,quote,provider,parseCart,readLabel,refreshCart
      CASE WHEN $2::boolean AND paid_at IS NOT NULL AND payment_id IS NOT NULL THEN snapshot->'allocation'->>'masterShare' END AS commission,
      (paid_at IS NOT NULL AND payment_id IS NOT NULL) AS receipt,
      (status='ISSUED' AND label IS NOT NULL) AS label,
+     (status='CART' AND cart_id IS NOT NULL AND payment_id IS NOT NULL AND paid_at IS NOT NULL AND provider_paid IS NOT FALSE) AS can_fetch,
+     (status='CART' AND label IS NOT NULL) AS pdf_ready,
      (snapshot->>'invoice' IS NOT NULL) AS invoice,
      (status='ISSUED' AND declaration_url IS NOT NULL AND snapshot->>'invoice' IS NULL) AS declaration,
      CASE WHEN status='WAITING' AND EXISTS(SELECT 1 FROM white_label_carriers WHERE id=$1 AND posting_pix AND operational_enabled) THEN checkout_url END AS url
      FROM wl_postings WHERE ${scoped} AND ($5='' OR lower(tracking)=lower($5) OR lower(id::text)=lower($5) OR left(id::text,8)=lower($5)) ORDER BY created_at DESC,id DESC LIMIT 50 OFFSET $4`,
      [...scope(wl),page*50,scan]);
    return rows.map(r=>{
+     if(r.can_fetch&&fetchExistingLabels)r.label=true;
      for(const kind of ["receipt","label","declaration"])r[kind]=r[kind]?"/api/wl/postings/"+r.id+"/"+kind:null;
      return r;
    });
  }
  async function documentFor(wl,id,kind){
    if(!uuid.test(id))fail("Postagem inválida.",400);
-   const {rows}=await pool.query(`SELECT id,status,paid_at,payment_id,snapshot,tracking,label,declaration_url
+   const {rows}=await pool.query(`SELECT id,status,paid_at,payment_id,snapshot,tracking,label,declaration_url,cart_id,provider_paid
      FROM wl_postings WHERE ${scoped} AND id=$4`,[...scope(wl),id]);
    const row=rows[0];
    if(!row?.paid_at||!row.payment_id)fail("Documento indisponível.",404);
    if(kind==="receipt")return require("./white_label_receipt").receipt(row,wl.carrier.brand_name);
+   if(kind==="label"&&row.status==="CART"&&row.cart_id&&row.provider_paid!==false&&fetchExistingLabels)
+     return fetchExistingLabels(row.cart_id,1);
    const url=kind==="label"?row.label:kind==="declaration"&&!row.snapshot.invoice?row.declaration_url:null;
    if(row.status!=="ISSUED"||!url)fail("Documento indisponível.",404);
    return readLabel(url);

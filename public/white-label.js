@@ -924,9 +924,9 @@ function renderFretes(){
    <div class="order-metrics"><div><span>Total cliente</span><strong>${money(r.total)}</strong></div>
    ${state.account.role==="WL_MASTER"?'<div><span>Sua receita</span><strong>'+money(r.commission)+'</strong></div>':'<div><span>Prazo</span><strong>'+esc(r.days||"—")+'</strong></div>'}
    <div><span>Pagamento</span><strong>PIX</strong></div><div><span>Rastreio</span><strong>${esc(r.tracking||"—")}</strong></div></div>
-   ${r.status==="CART"?"<p>"+(r.provider_paid===true?"Postagem paga. Aguardando a etiqueta.":r.provider_paid===false?"Pagamento da postagem pendente. Não cobre o cliente novamente.":"Confirmando a postagem com a transportadora. Não repita o pagamento.")+"</p>":""}
+   ${r.status==="CART"?"<p>"+(r.pdf_ready?"Etiqueta disponível. Aguardando rastreio.":r.provider_paid===true?"Postagem paga. Aguardando a etiqueta.":r.provider_paid===false?"Pagamento da postagem pendente. Não cobre o cliente novamente.":"Confirmando a postagem com a transportadora. Não repita o pagamento.")+"</p>":""}
    <div class="order-bottom"><span>${r.status==="WAITING"?"Após o pagamento, aguarde a confirmação automática nesta tela.":esc(freightLabels[r.status]||r.status)}</span>
-   <div class="order-actions wl-actions">${link(r.url,"Abrir PIX no Asaas","primary")}${link(r.receipt,"Imprimir comprovante 80 mm")}${link(r.label,"Imprimir etiqueta")}${link(r.declaration,"Imprimir declaração de conteúdo")}</div></div>
+   <div class="order-actions wl-actions">${link(r.url,"Abrir PIX no Asaas","primary")}${link(r.receipt,"Imprimir comprovante 80 mm")}${link(r.label,r.can_fetch&&!r.pdf_ready?"Buscar etiqueta":"Imprimir etiqueta")}${link(r.declaration,"Imprimir declaração de conteúdo")}</div></div>
    ${r.invoice?"<small>Envio com NF-e</small>":r.label&&!r.declaration?"<small>Declaração ainda não disponibilizada pela transportadora.</small>":""}</article>`).join("")||'<div class="empty">Nenhum frete encontrado nesta página.</div>';
 }
 async function loadPostings(){

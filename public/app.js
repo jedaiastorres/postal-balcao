@@ -1814,6 +1814,14 @@ function renderOrders() {
       btn.addEventListener("click",()=>{window.location.href=order.paymentCheckoutUrl;}); actions.appendChild(btn);
     }
 
+    if(canManagePostage&&order.canFetchLabel){
+      const fetchBtn=document.createElement("button");
+      fetchBtn.type="button";fetchBtn.className="primary";
+      fetchBtn.textContent=order.pendingPdfReady?"Imprimir etiqueta":"Buscar etiqueta";
+      fetchBtn.addEventListener("click",()=>openOrderLabels(order));
+      actions.appendChild(fetchBtn);
+      if(order.pendingPdfReady)card.querySelector(".order-bottom span").textContent="Etiqueta disponível. Aguardando rastreio.";
+    }
     if (canManagePostage && order.canReprocessShipment) {
       const retryBtn=document.createElement("button");
       retryBtn.className="primary"; retryBtn.type="button";
