@@ -1,4 +1,5 @@
 "use strict";
+const {declaredExtra}=require("./provider_quote");
 const {randomUUID}=require("node:crypto");
 const {correctedParty,validateDeclaration}=require("./shipment_corrections");
 const {validateKey}=require("./fiscal_lookup");
@@ -28,6 +29,7 @@ function packageItem(s){
  const {args:a,rate:r}=s;
  const item={name:("Frete "+s.id).slice(0,120),type:"box",weight:a.weight,
    width:a.width,length:a.length,height:a.height,extra_notify:true,extra_in_hand:false,
+   ...(s.quotedDeclaredValue===true ? declaredExtra(a.declaredValue) : {}),
    postal_company_id:r.postalCompanyId,postal_service_name:r.providerServiceName};
  for(const [prefix,party] of [["addr_from_",s.sender],["addr_to_",s.recipient]])
    for(const key of ["name","phone","document","cep","address","number","neighborhood","complement"])
@@ -60,7 +62,7 @@ function create({pool,asaas,ready,quote,provider,parseCart,readLabel,refreshCart
    if(!(price.grossAmount>=rate.precoVenda))return;
    const id=randomUUID();
    if(offers.size>=10000)offers.delete(offers.keys().next().value);
-   offers.set(id,{id,args,rate,pointId,clientId:clientId||null,carrier:c.id,actor:u.id,
+   offers.set(id,{id,args,rate,quotedDeclaredValue:true,pointId,clientId:clientId||null,carrier:c.id,actor:u.id,
      allocation:allocateCommission(option,commission,true),wallet:c.asaas_wallet_id,
      percent:Number(c.integrated_commission_percent),expires:Date.now()+600000,total:price.grossAmount});
    return {id,total:price.grossAmount,fee:price.surcharge,origin:args.origin,destination:args.destination,
@@ -68,7 +70,7 @@ function create({pool,asaas,ready,quote,provider,parseCart,readLabel,refreshCart
  }
  async function fresh(s){
    let rates;
-   try{rates=await quote(s.args,s.percent);}catch{fail("Não foi possível confirmar a tarifa. Tente novamente.",503);}
+   try{rates=await quote(s.quotedDeclaredValue ? s.args : {...s.args,declaredValue:0},s.percent);}catch{fail("Não foi possível confirmar a tarifa. Tente novamente.",503);}
    return rates.some(r=>["postalCompanyId","providerServiceName","providerCost","precoVenda","comissaoParceiro","codigoServico"]
      .every(k=>r[k]===s.rate[k]));
  }
