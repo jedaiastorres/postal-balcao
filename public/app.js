@@ -2636,7 +2636,8 @@ function renderWhiteLabels(){
       <div class="white-label-status">${carrier.postingPix?"PIX integrado habilitado":carrier.operationalEnabled?"Operação liberada · financeiro bloqueado":"Configuração e cotações · operação pendente"}</div>
       <small>CNPJ: ${escapeHtml(carrier.cnpj)} · Contato: ${escapeHtml(carrier.adminName)}</small>
       <small>Remuneração Postal: <strong>${escapeHtml(fees)}</strong></small>
-      <small>Comissão do White Label em fretes integrados: ${Number(carrier.integratedCommissionPercent||0).toLocaleString("pt-BR",{maximumFractionDigits:2})}%</small>
+      <small>Fretes integrados · pontos e portal do cliente: ${Number(carrier.integratedCommissionPercent||0).toLocaleString("pt-BR",{maximumFractionDigits:2})}%</small>
+      <small>Venda direta do MASTER em fretes integrados: ${Number(state.config.commissionPercent).toLocaleString("pt-BR")}%</small>
       <small>Asaas: ${carrier.asaasWalletId?"Wallet cadastrada":"Carteira pendente"}</small>
       <small>${carrier.postingPix?"Emissão após recebimento do PIX":"Postagem integrada com PIX desativada"}</small>
       <div class="white-label-actions">

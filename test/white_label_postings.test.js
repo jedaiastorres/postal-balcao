@@ -137,3 +137,33 @@ test("retorno do checkout abre o portal correto sem alterar o retorno do Balcão
    }
  }
 });
+
+test("venda direta WL revalida 20% antes e depois do PIX simulado com contrato de ponto a 10%",async t=>{
+ const pool=new PGlite();
+ t.after(()=>pool.close());
+ await pool.exec(`CREATE TABLE white_label_carriers(id UUID PRIMARY KEY,cnpj TEXT,asaas_wallet_id TEXT,integrated_commission_percent numeric,operational_enabled boolean,status text);
+ CREATE TABLE wl_points(id uuid,carrier_id uuid,active boolean,unique(carrier_id,id));
+ CREATE TABLE wl_clients(id uuid,carrier_id uuid,point_id uuid,active boolean);`);
+ await postings.init({query:sql=>pool.exec(sql)});
+ const c=(await pool.query("INSERT INTO white_label_carriers(id,cnpj,asaas_wallet_id,integrated_commission_percent,operational_enabled,status,posting_pix) VALUES($1,$2,$3,10,true,'DRAFT',true) RETURNING *",[carrier,cnpj,wallet])).rows[0];
+ const wl={carrier:c,account:{id:id(),role:"WL_MASTER"}};
+ const checked=[];
+ let carts=0;
+ const system=postings.create({pool,ready:()=>true,
+   quote:async(a,p)=>{checked.push(p);return p===20?[rate]:[];},
+   asaas:{grossUp:()=>({grossAmount:102,surcharge:2}),
+     createCheckout:async data=>{
+       assert.equal(data.partnerWalletId,wallet);
+       assert.equal(data.partnerCommission,20);
+       return {id:"chk",url:"https://example.invalid",grossAmount:102};
+     },asaasFetch:async url=>({data:url.startsWith("/accounts?")?[{walletId:wallet,cpfCnpj:cnpj}]:[payment]})},
+   provider:async()=>{carts++;return {data:{cartId:1,ready:false}};},parseCart:r=>r});
+ const ticket=system.offer(wl,args,{total:100,partnerShare:20,source:"INTEGRATED"},rate,null,null,0,20);
+ await system.checkout(wl,{id:ticket.id,total:102,sender:party,recipient:party,description:"livro"});
+ assert.equal(carts,0);
+ await system.event("chk","CHECKOUT_PAID");
+ await system.worker();
+ assert.deepEqual(checked,[20,20]);
+ assert.equal(carts,1);
+ assert.equal(Number((await system.list(wl))[0].commission),20);
+});

@@ -2496,7 +2496,7 @@ app.post("/api/client/orders", requireAuth, requireRole("CLIENT"), async (req,re
     if(!selection||!Number.isFinite(Number(selection.providerCost))){
       return res.status(400).json({error:"A cotação expirou. Calcule novamente."});
     }
-    if(Number(selection.partnerCommission||0)!==0){
+    if(selection.directMasterId || Number(selection.partnerCommission||0)!==0){
       return res.status(400).json({error:"Esta cotação não pertence ao portal cliente. Calcule novamente."});
     }
     const ownRegional=postalRegional.isOwnSelection(selection);
@@ -4270,7 +4270,7 @@ whiteLabelPortal.register({
   app,db,requireAuth,requireRole,signSession,verifySession,parseCookies,
   hashPassword,verifyPassword,checkLoginRate,recordLoginFailure,clearLoginFailures,audit,
   lookupFiscalDocument,
-  quoteIntegrated:async (args,carrier)=>{
+  quoteIntegrated:async (args,carrier,account,pointId)=>{
     // Reutiliza a mesma conta de integração e cache do Balcão, mas recalcula
     // a venda pela política comercial específica deste parceiro (não em cache).
     if(!TOKEN || wlIntegratedQuoteInFlight>=10){
@@ -4280,11 +4280,10 @@ whiteLabelPortal.register({
     try{
       const quoted=await fetchProviderQuoteCached(args.origin,args.destination,whiteLabelVolume(args));
       if(quoted.data?.error===true)return {status:"NONE",options:[]};
-      const partnerCommissionRate=quotePricing.pointCommissionRate(
-        {commission_percent:Number(carrier.integrated_commission_percent||0)},0);
+      const partnerCommissionRate=quotePricing.integratedCommissionRate(carrier,account,pointId,PARTNER_COMMISSION);
       const priced=normalizeQuote(quoted.data,partnerCommissionRate);
       const options=whiteLabelHybrid.sanitizeIntegratedOptions(priced);
-      return {status:options.length?"AVAILABLE":"NONE",options,priced};
+      return {status:options.length?"AVAILABLE":"NONE",options,priced,quotePercent:partnerCommissionRate*100};
     }catch(error){
       if(error.status===422)return {status:"NONE",options:[]};
       console.warn("WL_PROVIDER_QUOTE_FAIL",error.status||error.name||"network");
@@ -4527,12 +4526,9 @@ app.post("/api/cotacao", requireAuth, requireRole("ADMIN","STORE_OWNER","STORE_C
     // A mesma tabela é usada no balcão, no portal cliente e na cotação gratuita.
     // No portal cliente a parcela do ponto integra a margem da Postal, pois o
     // cliente paga com saldo e não existe repasse automático ao balcão.
-    let partnerCommissionRate = (req.user.role === "ADMIN" && !req.user.storeId)
-      ? 0 : quotePricing.pointCommissionRate(quoteOrigin.store,PARTNER_COMMISSION);
-    if (req.user.role !== "CLIENT" && req.user.storeId) {
-      const store = quoteOrigin.store || await db.getStore(req.user.storeId);
-      partnerCommissionRate = quotePricing.pointCommissionRate(store,PARTNER_COMMISSION);
-    }
+    // Sem loja, o MASTER recebe a comissão padrão integral.
+    const store = quoteOrigin.store;
+    const partnerCommissionRate = quotePricing.pointCommissionRate(store,PARTNER_COMMISSION);
     const hubTransferFeePerPackage = quoteOrigin.overridden ? HUB_TRANSFER_FEE_PER_PACKAGE : 0;
     const hubTransferTotal = round2(hubTransferFeePerPackage * volumes.length);
 
@@ -4581,6 +4577,7 @@ app.post("/api/cotacao", requireAuth, requireRole("ADMIN","STORE_OWNER","STORE_C
       const clientDirect=req.user.role==="CLIENT";
       const selectionToken = signSelectionToken({
         exp: Date.now() + 2 * 60 * 60 * 1000,
+        directMasterId:quotePricing.directPostalMaster(req.user) ? req.user.userId : undefined,
         carrierMode:own?"POSTAL_OWN":"PARTNER",
         postalCompanyId: option.postalCompanyId,
         carrierName:option.transportadora,
@@ -4748,7 +4745,7 @@ app.post("/api/payment-preview", requireAuth, requireRole("ADMIN","STORE_OWNER",
   try {
     const body = req.body || {};
     const selection = verifySelectionToken(body.selectionToken);
-    if (!selection || !Number.isFinite(Number(selection.providerCost))) {
+    if (!quotePricing.validCounterSelection(selection, req.user)) {
       return res.status(400).json({ error: "A cotação expirou. Calcule o frete novamente." });
     }
 
@@ -5251,7 +5248,7 @@ app.post("/api/orders", requireAuth, requireRole("ADMIN","STORE_OWNER","STORE_CL
   try {
     const body = req.body || {};
     const selection = verifySelectionToken(body.selectionToken);
-    if (!selection || !Number.isFinite(Number(selection.providerCost))) {
+    if (!quotePricing.validCounterSelection(selection, req.user)) {
       return res.status(400).json({ error: "A cotação expirou. Calcule o frete novamente." });
     }
 
@@ -5296,11 +5293,12 @@ app.post("/api/orders", requireAuth, requireRole("ADMIN","STORE_OWNER","STORE_CL
     const postalMargin = round2(Math.max(0, salePrice - partnerCommission - providerCost));
     const orderId = crypto.randomUUID();
     const invoiceNumber = String(body.invoiceNumber || "").trim();
-    let partnerWalletId = ASAAS_DEFAULT_PARTNER_WALLET_ID;
+    const externalPointAmount = quotePricing.externalPointAmount(req.user, financials.pointRevenueTotal, partnerCommission);
+    let partnerWalletId = null;
     if (req.user.storeId) {
       const financialStore = await db.getStore(req.user.storeId);
       partnerWalletId = String(financialStore?.asaas_wallet_id || ASAAS_DEFAULT_PARTNER_WALLET_ID || "").trim();
-    } else {
+    } else if (externalPointAmount > 0) {
       const partner = await db.ensurePartner(req.user.email);
       partnerWalletId = String(partner?.asaas_wallet_id || ASAAS_DEFAULT_PARTNER_WALLET_ID || "").trim();
     }
@@ -5390,7 +5388,7 @@ app.post("/api/orders", requireAuth, requireRole("ADMIN","STORE_OWNER","STORE_CL
       });
     }
 
-    if (!partnerWalletId && Number(financials.pointRevenueTotal || 0) > 0) {
+    if (!partnerWalletId && externalPointAmount > 0) {
       const pending = await db.updateStatus(order.id, "PARTNER_FINANCIAL_SETUP_REQUIRED", "PENDING");
       const complete = await db.getOrder(pending.id, scopeForUser(req.user));
       return res.status(201).json({
@@ -5408,7 +5406,7 @@ app.post("/api/orders", requireAuth, requireRole("ADMIN","STORE_OWNER","STORE_CL
       itemDescription: String(body.carrier || "") + " - " + String(selection.service || ""),
       partnerWalletId,
       reserveWalletId: ASAAS_RESERVE_WALLET_ID || null,
-      partnerCommission: financials.pointRevenueTotal,
+      partnerCommission: externalPointAmount,
       providerCost: financials.providerRevenueTotal,
       customerData: {
         name: sender.name,

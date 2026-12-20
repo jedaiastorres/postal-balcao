@@ -51,7 +51,7 @@ function verified(p,s,checkout){
 function create({pool,asaas,ready,quote,provider,parseCart,readLabel,refreshCart,fetchExistingLabels}){
  // Short-lived opaque offers. Losing this cache only requires a new quotation.
  const offers=new Map();
- function offer(wl,args,option,rate,pointId,clientId,commission){
+ function offer(wl,args,option,rate,pointId,clientId,commission,quotePercent){
    const {carrier:c,account:u}=wl;
    if(!c.operational_enabled||!c.posting_pix||!ready()||!uuid.test(c.asaas_wallet_id)||
       u.must_change_password||!(args.declaredValue>0)||!rate?.providerServiceName||
@@ -64,13 +64,14 @@ function create({pool,asaas,ready,quote,provider,parseCart,readLabel,refreshCart
    if(offers.size>=10000)offers.delete(offers.keys().next().value);
    offers.set(id,{id,args,rate,quotedDeclaredValue:true,pointId,clientId:clientId||null,carrier:c.id,actor:u.id,
      allocation:allocateCommission(option,commission,true),wallet:c.asaas_wallet_id,
-     percent:Number(c.integrated_commission_percent),expires:Date.now()+600000,total:price.grossAmount});
+     // percent confere o contrato no banco. quotePercent refaz a tarifa original.
+     quotePercent,percent:Number(c.integrated_commission_percent),expires:Date.now()+600000,total:price.grossAmount});
    return {id,total:price.grossAmount,fee:price.surcharge,origin:args.origin,destination:args.destination,
      declared:args.declaredValue,weight:args.weight};
  }
  async function fresh(s){
    let rates;
-   try{rates=await quote(s.quotedDeclaredValue ? s.args : {...s.args,declaredValue:0},s.percent);}catch{fail("Não foi possível confirmar a tarifa. Tente novamente.",503);}
+   try{rates=await quote(s.quotedDeclaredValue ? s.args : {...s.args,declaredValue:0},s.quotePercent ?? s.percent);}catch{fail("Não foi possível confirmar a tarifa. Tente novamente.",503);}
    return rates.some(r=>["postalCompanyId","providerServiceName","providerCost","precoVenda","comissaoParceiro","codigoServico"]
      .every(k=>r[k]===s.rate[k]));
  }

@@ -924,7 +924,7 @@
                   <label>Carteira Asaas (walletId)<input id="wlAsaasWallet" maxlength="128" placeholder="Opcional nesta etapa" /></label>
                   <label>Taxa Postal (%)<input id="wlPostalFeePercent" type="number" min="0" max="50" step="0.01" value="0" required /></label>
                   <label>Taxa Postal fixa por frete (R$)<input id="wlPostalFeeFixed" type="number" min="0" max="10000" step="0.01" value="0" required /></label>
-                  <label class="full">Comissão White Label sobre fretes integrados (%) — MASTER Postal<input id="wlIntegratedCommissionPercent" type="number" min="0" max="40" step="0.01" value="0" required /><small>Percentual do preço de venda destinado ao parceiro ao oferecer transportadoras integradas. Padrão 0% até configurar. Não altera a taxa das rotas próprias.</small></label>
+                  <label class="full">Comissão White Label sobre fretes integrados (%) — MASTER Postal<input id="wlIntegratedCommissionPercent" type="number" min="0" max="40" step="0.01" value="0" required /><small>Aplica-se aos pontos e ao portal do cliente. Nas vendas diretas do MASTER sem ponto, vale a comissão padrão da Postal. Rotas próprias seguem a tabela regional.</small></label>
                   <label class="full">URL da logomarca (HTTPS)<input id="wlLogoUrl" type="url" maxlength="500" placeholder="https://..." /></label>
                   <label>Cor principal<input id="wlColorPrimary" type="color" value="#d7083b" /></label>
                   <label>Cor complementar<input id="wlColorSecondary" type="color" value="#222638" /></label>
@@ -1423,7 +1423,7 @@
   <link rel="stylesheet" href="/interline-network.css?v=1.0.0">
   <script src="/fiscal_document.js?v=1.17.0"></script>
   <script src="/interline-network.js?v=1.1.0"></script>
-  <script src="/app.js?v=1.22.3"></script>
+  <script src="/app.js?v=1.22.4"></script>
   <script src="/client.js?v=1.18.0"></script>
 </body>
 </html>
