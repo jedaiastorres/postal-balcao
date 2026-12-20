@@ -18,6 +18,7 @@ const publicQuotes = require("./public_quotes");
 const publicPoints = require("./public_points");
 const publicQuote = require("./public_quote");
 const custody = require("./custody");
+const {normalizeDeclaredValue, declaredExtra, quoteBody, whiteLabelVolume} = require("./provider_quote");
 const quotePricing = require("./quote_pricing");
 const sync = require("./shipment_sync");
 const pendingLabels=require("./pending_labels");
@@ -794,17 +795,6 @@ function toPositiveInteger(value, label) {
 }
 
 
-function providerQuoteCacheKey(providerCepFrom, cepTo, volume) {
-  return [
-    providerCepFrom,
-    cepTo,
-    Number(volume.weightGrams || 0),
-    Number(volume.width || 0),
-    Number(volume.height || 0),
-    Number(volume.length || 0)
-  ].join("|");
-}
-
 function pruneProviderQuoteCache(now = Date.now()) {
   if (providerQuoteCache.size < 250) return;
   for (const [key, item] of providerQuoteCache.entries()) {
@@ -816,7 +806,9 @@ function pruneProviderQuoteCache(now = Date.now()) {
 }
 
 async function fetchProviderQuoteCached(providerCepFrom, cepTo, volume, fresh=false) {
-  const key = providerQuoteCacheKey(providerCepFrom, cepTo, volume);
+  // A chave inclui todos os campos enviados, inclusive o valor por volume.
+  const body = quoteBody(providerCepFrom, cepTo, volume);
+  const key = body;
   const now = Date.now();
   const cached = providerQuoteCache.get(key);
   if (!fresh && cached && cached.expiresAt > now) {
@@ -826,17 +818,7 @@ async function fetchProviderQuoteCached(providerCepFrom, cepTo, volume, fresh=fa
 
   const result = await providerFetch("/package/shipping", {
     method:"POST",
-    body:JSON.stringify({
-      type:"box",
-      weight:volume.weightGrams,
-      width:volume.width,
-      height:volume.height,
-      length:volume.length,
-      cep_from:providerCepFrom,
-      cep_to:cepTo,
-      addr_from_cep:providerCepFrom,
-      addr_to_cep:cepTo
-    }),
+    body,
     timeout:25000
   });
 
@@ -910,7 +892,7 @@ function parseQuoteVolumes(body = {}) {
         comprimento: body.comprimento,
         largura: body.largura,
         altura: body.altura,
-        vlDeclarado: body.vlDeclarado
+        vlDeclarado: body.vlDeclarado ?? body.declaredValue
       }];
 
   if (!incoming.length) throw new Error("Informe ao menos um volume.");
@@ -922,7 +904,7 @@ function parseQuoteVolumes(body = {}) {
     const width = toPositiveInteger(volume.largura ?? volume.width, `Largura do volume ${index + 1}`);
     const height = toPositiveInteger(volume.altura ?? volume.height, `Altura do volume ${index + 1}`);
     const length = toPositiveInteger(volume.comprimento ?? volume.length, `Comprimento do volume ${index + 1}`);
-    const declaredValue = round2(Math.max(0, Number(volume.vlDeclarado ?? volume.declaredValue ?? 0) || 0));
+    const declaredValue = normalizeDeclaredValue(volume.vlDeclarado ?? volume.declaredValue);
     return { index:index + 1, weightGrams, width, height, length, declaredValue };
   });
 }
@@ -1098,12 +1080,6 @@ async function refreshShipmentFromProvider(order) {
 
 async function probeConectEnviosMultiVolumeQuote() {
   if (!TOKEN) return;
-  const common = {
-    cep_from: "68515000",
-    cep_to: "01310100",
-    addr_from_cep: "68515000",
-    addr_to_cep: "01310100"
-  };
   const volumes = [
     { index:1, weightGrams:1000, width:20, height:10, length:25, declaredValue:50 },
     { index:2, weightGrams:1500, width:25, height:15, length:30, declaredValue:50 }
@@ -1114,10 +1090,7 @@ async function probeConectEnviosMultiVolumeQuote() {
     try{
       const result=await providerFetch("/package/shipping",{
         method:"POST",
-        body:JSON.stringify({
-          type:"box",weight:volume.weightGrams,width:volume.width,height:volume.height,length:volume.length,
-          ...common
-        }),
+        body:quoteBody("68515000","01310100",volume),
         timeout:25000
       });
       const normalized=normalizeQuote(result.data,0);
@@ -1150,17 +1123,7 @@ async function resolveCartServiceCode(order, packageData, storedVolumes) {
     }
     const result = await providerFetch("/package/shipping", {
       method:"POST",
-      body:JSON.stringify({
-        type:"box",
-        weight:Number(first.weightGrams || 0),
-        width:Number(first.width || 0),
-        height:Number(first.height || 0),
-        length:Number(first.length || 0),
-        cep_from:providerCepFrom,
-        cep_to:cepTo,
-        addr_from_cep:providerCepFrom,
-        addr_to_cep:cepTo
-      }),
+      body:quoteBody(providerCepFrom,cepTo,packageData.quotedDeclaredValue ? first : {...first,declaredValue:0}),
       timeout:25000
     });
 
@@ -1311,9 +1274,6 @@ async function createShipmentFromOrderUnlocked(order) {
     complement:String(sender.complement||"").trim()
   };
   const packageItems = storedVolumes.map((volume,index)=>{
-    const fallbackDeclared = declaredSum > 0
-      ? 0
-      : round2(Number(declaredFallback || 0) / Math.max(1, storedVolumes.length));
     const packageItem = {
       name: String("Envio Postal V" + (index + 1) + "/" + storedVolumes.length + " - " + (sender.name || "") + " para " + (recipient.name || "")).slice(0, 120),
       type: "box",
@@ -1321,6 +1281,8 @@ async function createShipmentFromOrderUnlocked(order) {
       width: Number(volume.width || 0),
       height: Number(volume.height || 0),
       length: Number(volume.length || 0),
+      // Não contratar adicionais em pedidos antigos que não os cotaram.
+      ...(packageData.quotedDeclaredValue === true ? declaredExtra(volume.declaredValue) : {}),
       extra_notify: true,
       extra_in_hand: false,
       addr_from_document: cleanDigits(sender.document),
@@ -4298,9 +4260,7 @@ const wlPostings=require("./white_label_postings").create({
   },
   ready:()=>Boolean(ENABLE_SHIPMENT_CREATION && TOKEN && paymentOperational()),
   quote:async(a,percent)=>{
-    const result=await fetchProviderQuoteCached(a.origin,a.destination,{
-      weightGrams:a.weight,width:a.width,height:a.height,length:a.length
-    },true);
+    const result=await fetchProviderQuoteCached(a.origin,a.destination,whiteLabelVolume(a),true);
     if(result.data?.error===true)return [];
     return normalizeQuote(result.data,quotePricing.pointCommissionRate({commission_percent:percent},0));
   }
@@ -4318,9 +4278,7 @@ whiteLabelPortal.register({
     }
     wlIntegratedQuoteInFlight++;
     try{
-      const quoted=await fetchProviderQuoteCached(args.origin,args.destination,{
-        weightGrams:args.weight,length:args.length,width:args.width,height:args.height
-      });
+      const quoted=await fetchProviderQuoteCached(args.origin,args.destination,whiteLabelVolume(args));
       if(quoted.data?.error===true)return {status:"NONE",options:[]};
       const partnerCommissionRate=quotePricing.pointCommissionRate(
         {commission_percent:Number(carrier.integrated_commission_percent||0)},0);
@@ -4648,6 +4606,7 @@ app.post("/api/cotacao", requireAuth, requireRole("ADMIN","STORE_OWNER","STORE_C
           hubTransferTotal:own?0:hubTransferTotal,
           ownRoute:own?option.route:null,
           carrierMode:own?"POSTAL_OWN":null,
+          quotedDeclaredValue:!own && !demo,
           declaredValue:totalDeclaredValue,
           serviceCode: String(option.codigoServico || ""),
           postalServiceName: String(option.providerServiceName || option.produto || ""),

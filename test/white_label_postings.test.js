@@ -38,13 +38,14 @@ for(const webhook of [true,false])test("carteira por CNPJ, isolamento, PIX, dupl
      if(url.startsWith("/accounts?"))return {data:[{walletId:wallet,cpfCnpj:cnpj}]};
      const checkoutSession=url.split("=")[1];
      return {data:[{...payment,checkoutSession,id:"pay"+checkoutSession,status:paid?"RECEIVED":"PENDING"}]};
-   }},quote:async()=>changed?[]:[rate],parseCart:r=>r,readLabel:async url=>url,
+   }},quote:async input=>{assert.equal(input.declaredValue,80);return changed?[]:[rate];},parseCart:r=>r,readLabel:async url=>url,
    provider:async(url,o)=>{
      if(o.method==="GET"){gets++;return {data:{cartId:1,ready:true,trackingCode:"TRACK",labelA6Url:"https://example.invalid/label",declarationUrl:"https://example.invalid/declaration"}};}
      carts++;
      if(timeout)throw Error();
      const item=JSON.parse(o.body).package[0];
      assert.equal(item.addr_from_cep,args.origin);
+     assert.equal(item.extra_declared_value,80);
      assert.deepEqual(item.declaration,first.items);
      return {data:{cartId:carts,ready:false}};
    }});
