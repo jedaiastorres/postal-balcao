@@ -55,7 +55,9 @@
    const params=new URLSearchParams({from,to,point:$("#"+prefix+"Store").value});
    const response=await api("/api/wl/report?"+params);
    if(versions[prefix]!==version)return;
-   let rows=response.rows;
+   const method=$("#"+prefix+"Payment").value;
+   let rows=response.rows.filter(r=>!method||r.method===method);
+   const paymentRows=()=>group(rows,"method","gross").map(([k,n])=>row(wlPaymentLabel(k),money(n))).join("")||empty;
    for(const [suffix,key,all] of [["Carrier","carrier","Todas"],["Service","service","Todos"]]){
      const select=$("#"+prefix+suffix);
      if(!select)continue;
@@ -70,7 +72,7 @@
    if(cash){
      write("cashTotalEarnings",money(earnings));write("cashSalesEarnings",money(share));
      write("cashExtraEarnings",money(gross));write("cashPendingRemittance",count);
-     $("#cashPaymentBreakdown").innerHTML=row("PIX",money(gross));
+     $("#cashPaymentBreakdown").innerHTML=paymentRows();
      $("#cashSummaryList").innerHTML=row("Ticket médio",money(count?gross/count:0))+row("Comissão total da rede",money(earnings+share));
      $("#cashMovementsList").innerHTML=rows.slice(0,25).map(r=>row(r.day.split("-").reverse().join("/")+" · "+r.carrier+" · "+r.count+" envio(s)",money(r.gross))).join("")||empty;
    }else{
@@ -82,7 +84,7 @@
      summary("analyticsTopCustomers",rows,"customer");summary("analyticsDestinations",rows,"city");
      summary("analyticsServicesList",rows,"service");summary("analyticsStoresList",rows,"point","gross");
      summary("analyticsStatusesList",rows,"status");
-     $("#analyticsPaymentsList").innerHTML=row("PIX",money(gross));
+     $("#analyticsPaymentsList").innerHTML=paymentRows();
    }
  }
  const safe=fn=>async(...args)=>{try{await fn(...args);}catch(e){errorText(e.message);}};
@@ -132,7 +134,7 @@
  $("#clientSearch").oninput=renderClients;
  $("#refreshStaff").onclick=loadUsers;
  $$("[data-go]").forEach(btn=>btn.onclick=()=>activate(btn.dataset.go==="quote"?"quotes":btn.dataset.go));
- $("#clearOrderFilters").onclick=()=>{state.scan="";state.freightPage=0;$("#freteSearch").value=$("#freteFilter").value="";loadPostings();};
+ $("#clearOrderFilters").onclick=()=>{state.scan="";state.freightPage=0;$("#freteSearch").value=$("#freteFilter").value=$("#fretePayment").value="";loadPostings();};
  $("#scannerLaunch").onclick=()=>{
    $("#scanPhoto").classList.toggle("hidden",!window.BarcodeDetector);
    $("#scanForm").reset();$("#wlScanner").showModal();
@@ -150,7 +152,7 @@
  });
  $("#scanForm").onsubmit=e=>{
    e.preventDefault();state.scan=$("#scanValue").value.trim();
-   $("#freteSearch").value=state.scan;$("#freteFilter").value="";
+   $("#freteSearch").value=state.scan;$("#freteFilter").value=$("#fretePayment").value="";
    state.freightPage=0;$("#wlScanner").close();activate("fretes");
  };
  window.wlPanel=safe(async name=>{
