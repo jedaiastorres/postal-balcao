@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Frete Postal Serviços na sua loja</title><link rel="stylesheet" href="/styles.css"></head>
+<body><main class="panel" style="max-width:840px;margin:32px auto;padding:28px">
+<img src="/assets/brands/postal.svg" alt="Postal Serviços" width="190">
+<h1>Frete Postal Serviços no checkout</h1>
+<p>Integração piloto para WooCommerce. O comprador compara opções com a marca Postal Serviços; a operadora e o serviço continuam identificados. As tarifas são consultadas em tempo real, sem emitir etiquetas durante a compra.</p>
+<h2>Instalação</h2>
+<ol><li>No Postal Balcão, cadastre o remetente padrão com o CEP real e conecte sua loja WooCommerce.</li>
+<li>Abra <strong>Integrações → Frete Postal no checkout</strong> e gere a chave exclusiva da loja. Ela será exibida uma única vez.</li>
+<li><a href="/downloads/postal-servicos-woocommerce.zip" download>Baixe o plugin Postal Serviços</a>. No WordPress, acesse Plugins → Adicionar plugin → Enviar plugin. Instale o ZIP e ative.</li>
+<li>Em WooCommerce → Configurações → Entrega → Zonas de entrega, adicione o método <strong>Postal Serviços</strong>. Cole a URL e a chave geradas na Postal.</li>
+<li>Cadastre peso e dimensões dos produtos <strong>já embalados</strong>. Se necessário, configure o peso adicional da embalagem.</li>
+<li>Confira tarifas, impostos, prazos e compras de teste antes de habilitar na loja real. Teste também o checkout Blocks se utilizado pelo seu tema.</li></ol>
+<h2>Limites do piloto</h2>
+<p>Somente Brasil, moeda BRL, até três volumes e 30 kg por pacote WooCommerce. Cada unidade física corresponde a uma embalagem separada. Não há agrupamento automático em caixas. Sem medidas, sem serviço disponível ou durante falha da consulta, a opção Postal não é exibida; não há frete grátis de contingência.</p>
+<p>O prazo informado começa após a postagem. O tempo de preparação da loja deve ser considerado separadamente. O preço final já inclui as margens e eventual transferência ao hub; o plugin não adiciona impostos ao valor retornado. Homologue a política fiscal com o responsável pela loja.</p>
+<h2>Após a compra</h2>
+<p>O pedido pago é importado pela conexão WooCommerce existente. Confira a embalagem e confirme a contratação na Postal após nova cotação. Selecionar um frete no checkout não reserva tarifa, não debita carteira, não solicita coleta e não emite etiqueta automaticamente.</p>
+<h2>Segurança e privacidade</h2>
+<p>A chave serve somente para cotar pela sua conexão. Não use a credencial ConectEnvios no WordPress. São enviados CEP de destino, país, moeda, peso, dimensões e valor declarado; o nome, documento e endereço completo do comprador não são necessários para a cotação. Atualize o aviso de privacidade da loja.</p>
+<p>Para suspender a oferta, desabilite a chave no Balcão e o método na zona de entrega WooCommerce. Tarifas já calculadas podem permanecer na sessão da loja. Gerar uma nova chave revoga a anterior para novas consultas.</p>
+<h2>Outras plataformas</h2>
+<p>Nuvemshop, Shopify e Loja Integrada mantêm suas conexões de importação de pedidos. A oferta de frete no checkout depende de adaptadores e permissões próprios; ainda não está disponível por essas conexões. A integração nativa ConectEnvios de uma plataforma não significa disponibilidade automática com a marca Postal.</p>
+<p><a href="/">Voltar ao Postal Balcão</a></p>
+</main></body></html>

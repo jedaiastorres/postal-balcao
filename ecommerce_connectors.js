@@ -181,6 +181,15 @@ function normalizeWooOrder(order, sender = {}) {
       platform: "WOOCOMMERCE",
       orderId: String(order?.id || ""),
       orderNumber: String(order?.number || order?.id || ""),
+      // Historical checkout charge only. Never authorizes a shipment or wallet debit.
+      postalCheckout: (Array.isArray(order?.shipping_lines)?order.shipping_lines:[])
+        .filter(line=>line.method_id==="postal_servicos").map(line=>({
+          label:String(line.method_title||"Postal Serviços").slice(0,200),
+          currency:String(order?.currency||"").slice(0,3),
+          chargedAmount:Number.isFinite(Number(line.total))?Number(line.total):null,
+          chargedTax:Number.isFinite(Number(line.total_tax))?Number(line.total_tax):null,
+          rateId:String(metaValue(line,["_postal_rate_id"])||"").slice(0,24)
+        })),
       status: String(order?.status || ""),
       createdAt: order?.date_created_gmt || order?.date_created || null
     }
