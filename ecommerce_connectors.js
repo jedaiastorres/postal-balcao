@@ -3,6 +3,7 @@
 const crypto = require("crypto");
 const dns = require("dns").promises;
 const net = require("net");
+const ipaddr = require("ipaddr.js");
 
 function keyFromSecret(secret) {
   if (!secret) throw new Error("Chave de criptografia não configurada.");
@@ -46,25 +47,17 @@ function normalizeStoreUrl(raw) {
 }
 
 function privateIpv4(ip) {
-  const p = ip.split(".").map(Number);
-  if (p.length !== 4 || p.some(x => !Number.isInteger(x))) return false;
-  return p[0] === 10 ||
-    p[0] === 127 ||
-    (p[0] === 169 && p[1] === 254) ||
-    (p[0] === 172 && p[1] >= 16 && p[1] <= 31) ||
-    (p[0] === 192 && p[1] === 168) ||
-    p[0] === 0;
+  try{return ipaddr.process(ip).range()!=="unicast";}catch{return true;}
 }
 
 function privateIpv6(ip) {
-  const s = String(ip || "").toLowerCase();
-  return s === "::1" || s === "::" || s.startsWith("fc") || s.startsWith("fd") || s.startsWith("fe80:");
+  try{return ipaddr.process(ip).range()!=="unicast";}catch{return true;}
 }
 
 async function assertPublicHttpsUrl(raw) {
   const normalized = normalizeStoreUrl(raw);
   const url = new URL(normalized);
-  const host = url.hostname.toLowerCase();
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) {
     throw new Error("Endereço de loja não permitido.");
   }
@@ -85,7 +78,13 @@ async function assertPublicHttpsUrl(raw) {
 }
 
 async function safeFetch(rawUrl, options = {}) {
-  let current = await assertPublicHttpsUrl(rawUrl);
+  const validateRequest=async value=>{
+    await assertPublicHttpsUrl(value);
+    const url=new URL(value);url.hash="";
+    return url.href;
+  };
+  let current = await validateRequest(rawUrl);
+  const origin=new URL(current).origin;
   for (let redirect = 0; redirect < 4; redirect++) {
     const response = await fetch(current, {
       ...options,
@@ -95,7 +94,13 @@ async function safeFetch(rawUrl, options = {}) {
     if (![301,302,303,307,308].includes(response.status)) return response;
     const location = response.headers.get("location");
     if (!location) return response;
-    current = await assertPublicHttpsUrl(new URL(location, current).toString());
+    const next=new URL(location,current);
+    if(next.origin!==origin){
+      await response.body?.cancel();
+      throw new Error("A loja redirecionou para outro domínio. Cadastre o endereço final da loja.");
+    }
+    await response.body?.cancel();
+    current = await validateRequest(next.href);
   }
   throw new Error("A loja retornou redirecionamentos demais.");
 }

@@ -1,3 +1,4 @@
+const {withTransaction} = require("./database_transaction");
 const { Pool } = require("pg");
 const {pricingLockSql} = require("./pricing_lock");
 
@@ -365,6 +366,7 @@ async function initDb() {
   `);
 
   await pool.query(`
+    ALTER TABLE app_users ADD COLUMN IF NOT EXISTS session_version INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE white_label_carriers ADD COLUMN IF NOT EXISTS integrated_commission_percent
       NUMERIC(6,2) NOT NULL DEFAULT 0 CHECK (integrated_commission_percent BETWEEN 0 AND 40);
     ALTER TABLE stores ADD COLUMN IF NOT EXISTS asaas_wallet_id TEXT;
@@ -953,9 +955,7 @@ async function getPartnerCatalog(partnerEmail) {
 }
 
 async function setInventory(partnerEmail, itemId, quantity, minQuantity = 0, note = "Ajuste de estoque", salePrice = null) {
-  const db = requireDb();
-  await db.query("BEGIN");
-  try {
+  return withTransaction(requireDb(),async db=>{
     const { rows } = await db.query(
       `INSERT INTO partner_inventory(partner_email,item_id,quantity,min_quantity,sale_price)
        VALUES ($1,$2,$3,$4,$5)
@@ -973,18 +973,13 @@ async function setInventory(partnerEmail, itemId, quantity, minQuantity = 0, not
       ) VALUES ($1,$2,$3,'ADJUSTMENT',$4,'MANUAL',NULL,$5)`,
       [require("crypto").randomUUID(),partnerEmail,itemId,quantity,note]
     );
-    await db.query("COMMIT");
+
     return rows[0];
-  } catch (error) {
-    await db.query("ROLLBACK");
-    throw error;
-  }
+  });
 }
 
 async function receiveInventory(partnerEmail, itemId, quantity, note = "Recebimento de produtos", salePrice = null, unitCost = 0, lotCode = null) {
-  const db = requireDb();
-  await db.query("BEGIN");
-  try {
+  return withTransaction(requireDb(),async db=>{
     const { rows } = await db.query(
       `INSERT INTO partner_inventory(partner_email,item_id,quantity,sale_price,average_cost)
        VALUES ($1,$2,$3,$4,$5)
@@ -1007,20 +1002,15 @@ async function receiveInventory(partnerEmail, itemId, quantity, note = "Recebime
       ) VALUES ($1,$2,$3,'IN',$4,'RECEIPT',$5,$6,$7)`,
       [require("crypto").randomUUID(),partnerEmail,itemId,quantity,note,lotCode||null,Number(unitCost||0)]
     );
-    await db.query("COMMIT");
+
     return rows[0];
-  } catch (error) {
-    await db.query("ROLLBACK");
-    throw error;
-  }
+  });
 }
 
 async function insertOrderAddons(orderId, partnerEmail, addons) {
-  const db = requireDb();
   if (!Array.isArray(addons) || !addons.length) return [];
   const inserted = [];
-  await db.query("BEGIN");
-  try {
+  return withTransaction(requireDb(),async db=>{
     for (const addon of addons) {
       const { rows } = await db.query(
         `INSERT INTO order_addons(
@@ -1072,12 +1062,9 @@ async function insertOrderAddons(orderId, partnerEmail, addons) {
         );
       }
     }
-    await db.query("COMMIT");
+
     return inserted;
-  } catch (error) {
-    await db.query("ROLLBACK");
-    throw error;
-  }
+  });
 }
 
 async function getOrderAddons(orderId) {
@@ -1108,10 +1095,8 @@ async function claimCheckout(order,status,owner){
 }
 
 async function consumeOrderInventory(orderId, partnerEmail, transaction=null) {
-  const db = transaction||requireDb();
-  const addons = (await db.query("SELECT * FROM order_addons WHERE order_id=$1",[orderId])).rows;
-  if(!transaction)await db.query("BEGIN");
-  try {
+  const work=async db=>{
+    const addons=(await db.query("SELECT * FROM order_addons WHERE order_id=$1",[orderId])).rows;
     for (const addon of addons.filter(a => a.item_id)) {
       const { rows } = await db.query(
         "SELECT track_stock FROM catalog_items WHERE id=$1",
@@ -1133,18 +1118,14 @@ async function consumeOrderInventory(orderId, partnerEmail, transaction=null) {
         [require("crypto").randomUUID(),partnerEmail,addon.item_id,addon.quantity,orderId]
       );
     }
-    if(!transaction)await db.query("COMMIT");
-  } catch (error) {
-    if(!transaction)await db.query("ROLLBACK");
-    throw error;
-  }
+
+  };
+  return transaction?work(transaction):withTransaction(requireDb(),work);
 }
 
 async function releaseOrderInventory(orderId, partnerEmail, transaction=null) {
-  const db = transaction||requireDb();
-  const addons = (await db.query("SELECT * FROM order_addons WHERE order_id=$1",[orderId])).rows;
-  if(!transaction)await db.query("BEGIN");
-  try {
+  const work=async db=>{
+    const addons=(await db.query("SELECT * FROM order_addons WHERE order_id=$1",[orderId])).rows;
     for (const addon of addons.filter(a => a.item_id)) {
       const { rows } = await db.query(
         "SELECT track_stock FROM catalog_items WHERE id=$1",
@@ -1165,11 +1146,9 @@ async function releaseOrderInventory(orderId, partnerEmail, transaction=null) {
         [require("crypto").randomUUID(),partnerEmail,addon.item_id,addon.quantity,orderId]
       );
     }
-    if(!transaction)await db.query("COMMIT");
-  } catch (error) {
-    if(!transaction)await db.query("ROLLBACK");
-    throw error;
-  }
+
+  };
+  return transaction?work(transaction):withTransaction(requireDb(),work);
 }
 
 async function findUserByEmail(email) {
@@ -1205,13 +1184,6 @@ async function createUser(user) {
   const { rows } = await db.query(
     `INSERT INTO app_users(id,store_id,email,name,password_hash,role,active)
      VALUES ($1,$2,$3,$4,$5,$6,$7)
-     ON CONFLICT (email) DO UPDATE SET
-       store_id=EXCLUDED.store_id,
-       name=EXCLUDED.name,
-       password_hash=CASE WHEN EXCLUDED.password_hash<>'' THEN EXCLUDED.password_hash ELSE app_users.password_hash END,
-       role=EXCLUDED.role,
-       active=EXCLUDED.active,
-       updated_at=NOW()
      RETURNING *`,
     [id,user.storeId||null,String(user.email).toLowerCase(),user.name,user.passwordHash,user.role,user.active!==false]
   );
@@ -1227,6 +1199,9 @@ async function updateUser(id, patch) {
        store_id=$2,
        name=$3,
        password_hash=$4,
+       session_version=session_version+CASE WHEN password_hash IS DISTINCT FROM $4
+         OR store_id IS DISTINCT FROM $2 OR role IS DISTINCT FROM $5 OR active IS DISTINCT FROM $6
+         THEN 1 ELSE 0 END,
        role=$5,
        active=$6,
        updated_at=NOW()

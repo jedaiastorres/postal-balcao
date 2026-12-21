@@ -74,6 +74,7 @@ const SHOPIFY_READY = Boolean(SHOPIFY_CLIENT_ID && SHOPIFY_CLIENT_SECRET &&
   /^https:\/\/[^/]+/.test(String(process.env.APP_PUBLIC_URL || "")));
 const PAYMENT_SIMULATOR_ENABLED = String(process.env.PAYMENT_SIMULATOR_ENABLED || "true").toLowerCase() === "true";
 const ADMIN_PASSWORD_RESET_HASH = String(process.env.ADMIN_PASSWORD_RESET_HASH || "").trim();
+const ADMIN_PASSWORD_RESET_ON_BOOT=String(process.env.ADMIN_PASSWORD_RESET_ON_BOOT||"false").toLowerCase()==="true";
 const CLIENT_PICKUP_FEE_PER_PACKAGE = Math.max(0, Number(process.env.CLIENT_PICKUP_FEE_PER_PACKAGE || 5));
 const POINT_PICKUP_EARNING_PER_PACKAGE = Math.max(0, Number(process.env.POINT_PICKUP_EARNING_PER_PACKAGE || 3));
 const POINT_DROPOFF_EARNING_PER_PACKAGE = Math.max(0, Number(process.env.POINT_DROPOFF_EARNING_PER_PACKAGE || 2));
@@ -499,23 +500,32 @@ function hashPassword(password) {
 }
 
 function verifyPassword(password, stored) {
-  const parts = String(stored || "").split("$");
-  if (parts.length !== 4 || parts[0] !== "pbkdf2") return false;
-  const iterations = Number(parts[1]);
-  const salt = parts[2];
-  const expected = Buffer.from(parts[3], "hex");
-  const actual = crypto.pbkdf2Sync(String(password), salt, iterations, expected.length, "sha256");
-  return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+  if(typeof password!=="string")return false;
+  const parts=String(stored||"").split("$");
+  if(parts.length!==4||parts[0]!=="pbkdf2"||!/^\d{1,7}$/.test(parts[1])||
+     !/^[a-f0-9]{32}$/i.test(parts[2])||!/^[a-f0-9]{64}$/i.test(parts[3]))return false;
+  const iterations=Number(parts[1]);
+  if(!Number.isSafeInteger(iterations)||iterations<1||iterations>1000000)return false;
+  const expected=Buffer.from(parts[3],"hex");
+  const actual=crypto.pbkdf2Sync(password,parts[2],iterations,32,"sha256");
+  return crypto.timingSafeEqual(expected,actual);
 }
 
 const loginAttempts = new Map();
+const MAX_LOGIN_KEYS=10000;
+let nextLoginCleanup=0;
 function loginRateKey(req, email) {
-  return String(req.ip || req.socket?.remoteAddress || "unknown") + "|" + String(email || "").toLowerCase();
+  return crypto.createHash("sha256").update(String(req.ip || req.socket?.remoteAddress || "unknown") + "|" + String(email || "").toLowerCase()).digest("hex");
 }
 function checkLoginRate(req, email) {
+  const now=Date.now();
+  if(now>=nextLoginCleanup){
+    for(const [key,value] of loginAttempts)if(value.resetAt<=now)loginAttempts.delete(key);
+    nextLoginCleanup=now+60000;
+  }
   const key = loginRateKey(req, email);
   const current = loginAttempts.get(key);
-  if (!current) return { ok: true, key };
+  if (!current) return { ok: loginAttempts.size<MAX_LOGIN_KEYS, key, retryAfter:60 };
   if (Date.now() > current.resetAt) {
     loginAttempts.delete(key);
     return { ok: true, key };
@@ -525,6 +535,7 @@ function checkLoginRate(req, email) {
 function recordLoginFailure(key) {
   const current = loginAttempts.get(key);
   if (!current || Date.now() > current.resetAt) {
+    if(!current&&loginAttempts.size>=MAX_LOGIN_KEYS)return;
     loginAttempts.set(key, { count: 1, resetAt: Date.now() + 15 * 60 * 1000 });
   } else {
     current.count += 1;
@@ -600,14 +611,18 @@ async function requireCurrentUser(req,res,next){
     if(!user?.active||user.role!==req.user.role||user.email!==req.user.email||(user.store_id||null)!==(req.user.storeId||null)){
       return res.status(403).json({error:"Seu acesso foi alterado. Entre novamente."});
     }
+    if(Number(user.session_version||0)!==Number(req.user.sessionVersion||0)){
+      return res.status(403).json({error:"Sessão revogada. Entre novamente."});
+    }
     // Somente o usuário master possui acesso transversal. Supervisores e
     // demais perfis operacionais precisam pertencer a uma unidade ativa.
     if(!["ADMIN","CLIENT"].includes(user.role)&&!user.store_id){
       return res.status(403).json({error:"Usuário sem unidade vinculada. Solicite o vínculo ao master."});
     }
     if(req.user.storeId){
-      const store=await db.getStore(req.user.storeId);
-      if(!store?.active)return res.status(403).json({error:"Ponto inativo."});
+      // getUserById já consulta a unidade no mesmo SELECT; não é um cache de permissões.
+      const storeActive=user.store_active!==undefined?user.store_active:(await db.getStore(req.user.storeId))?.active;
+      if(!storeActive)return res.status(403).json({error:"Ponto inativo."});
     }
     req.currentUserValidated=true;
     next();
@@ -1927,8 +1942,10 @@ async function verifyPendingCheckouts(){
   }finally{checkingCheckouts=false;}
 }
 
+let processingAsaasEvents=false;
 async function processPendingAsaasEvents() {
-  if (!process.env.DATABASE_URL) return;
+  if (!process.env.DATABASE_URL || processingAsaasEvents) return;
+  processingAsaasEvents=true;
   try {
     const events = await db.getPendingWebhookEvents("ASAAS", 20);
     for (const eventRow of events) {
@@ -1940,7 +1957,7 @@ async function processPendingAsaasEvents() {
     }
   } catch (error) {
     console.error("pending webhook processor error:", error.message);
-  }
+  }finally{processingAsaasEvents=false;}
 }
 
 app.get("/health", (_req, res) => {
@@ -1987,6 +2004,10 @@ app.post("/api/login", async (req, res) => {
   }
 
   try {
+    if(normalizedEmail.length>254||typeof password!=="string"||password.length>1024){
+      recordLoginFailure(rate.key);
+      return res.status(401).json({error:"E-mail ou senha inválidos."});
+    }
     const user = await db.findUserByEmail(normalizedEmail);
     if (!user || !user.active || user.store_active === false || !verifyPassword(password, user.password_hash)) {
       recordLoginFailure(rate.key);
@@ -2006,6 +2027,7 @@ app.post("/api/login", async (req, res) => {
       storeCode: user.store_code || null,
       storeCommissionPercent: user.store_commission_percent == null ? null : Number(user.store_commission_percent),
       csrf,
+      sessionVersion:Number(user.session_version||0),
       exp: Date.now() + 12 * 60 * 60 * 1000
     });
     const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
@@ -2115,6 +2137,7 @@ app.post("/api/client/register", async (req, res) => {
     });
   } catch (error) {
     console.error("client register error:", error.message);
+    if(error.code==="23505")return res.status(409).json({error:"Já existe uma conta com este e-mail."});
     res.status(500).json({ error: "Não foi possível criar a conta cliente." });
   }
 });
@@ -6034,7 +6057,7 @@ async function ensureBootstrapAdmin() {
     return;
   }
 
-  if (ADMIN_PASSWORD_RESET_HASH.startsWith("pbkdf2$")) {
+  if (ADMIN_PASSWORD_RESET_ON_BOOT && ADMIN_PASSWORD_RESET_HASH.startsWith("pbkdf2$")) {
     await db.updateUser(existing.id, { passwordHash: ADMIN_PASSWORD_RESET_HASH, active: true, role: "ADMIN", storeId: null });
     console.log("Senha do administrador inicial sincronizada por migração segura.");
   }
