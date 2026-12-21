@@ -1,3 +1,4 @@
+const {withTransaction} = require("./database_transaction");
 const crypto = require("crypto");
 const core = require("./db");
 const pointRules = require("./public/point_rules");
@@ -478,17 +479,20 @@ async function listWalletTransactions(userId, limit=100) {
 }
 
 async function creditWallet(userId, amount, { type="TOPUP", description="", externalRef=null, orderId=null, idempotencyKey=null, metadata={} }={}) {
-  const db = database();
   amount=round2(amount);
-  if (!(amount>0)) throw new Error("Valor de crédito inválido.");
-  await db.query("BEGIN");
-  try {
+  if (!Number.isFinite(amount)||!(amount>0)) throw new Error("Valor de crédito inválido.");
+  return withTransaction(database(),async db=>{
+    const locked=await db.query("SELECT wallet_balance FROM customer_accounts WHERE user_id=$1 FOR UPDATE",[userId]);
+    if(!locked.rows[0])throw new Error("Conta cliente não encontrada.");
     if (idempotencyKey) {
-      const existing=await db.query("SELECT id FROM wallet_transactions WHERE idempotency_key=$1 LIMIT 1",[idempotencyKey]);
+      const existing=await db.query("SELECT user_id,amount,transaction_type,order_id FROM wallet_transactions WHERE idempotency_key=$1 LIMIT 1",[idempotencyKey]);
       if (existing.rows[0]) {
-        const wallet=await db.query("SELECT wallet_balance FROM customer_accounts WHERE user_id=$1",[userId]);
-        await db.query("ROLLBACK");
-        return { duplicate:true, balance:Number(wallet.rows[0]?.wallet_balance||0) };
+        const previous=existing.rows[0];
+        if(previous.user_id!==userId||Number(previous.amount)!==amount||previous.transaction_type!==type||(previous.order_id||null)!==(orderId||null)){
+          throw Object.assign(new Error("Identificador já utilizado em outra movimentação."),{status:409});
+        }
+
+        return { duplicate:true, balance:Number(locked.rows[0].wallet_balance) };
       }
     }
     const updated=await db.query(
@@ -503,25 +507,26 @@ async function creditWallet(userId, amount, { type="TOPUP", description="", exte
       ) VALUES($1,$2,$3,$4,'POSTED',$5,$6,$7,$8,$9::jsonb)`,
       [id(),userId,type,amount,description,externalRef,orderId,idempotencyKey,JSON.stringify(metadata||{})]
     );
-    await db.query("COMMIT");
+
     return { duplicate:false,balance:Number(updated.rows[0].wallet_balance) };
-  } catch(error) {
-    await db.query("ROLLBACK"); throw error;
-  }
+  });
 }
 
 async function debitWallet(userId, amount, { description="", orderId=null, idempotencyKey=null, metadata={} }={}) {
-  const db=database();
   amount=round2(amount);
-  if (!(amount>0)) throw new Error("Valor de débito inválido.");
-  await db.query("BEGIN");
-  try {
+  if (!Number.isFinite(amount)||!(amount>0)) throw new Error("Valor de débito inválido.");
+  return withTransaction(database(),async db=>{
+    const locked=await db.query("SELECT wallet_balance FROM customer_accounts WHERE user_id=$1 FOR UPDATE",[userId]);
+    if(!locked.rows[0])throw new Error("Conta cliente não encontrada.");
     if(idempotencyKey){
-      const existing=await db.query("SELECT id FROM wallet_transactions WHERE idempotency_key=$1 LIMIT 1",[idempotencyKey]);
+      const existing=await db.query("SELECT user_id,amount,transaction_type,order_id FROM wallet_transactions WHERE idempotency_key=$1 LIMIT 1",[idempotencyKey]);
       if(existing.rows[0]){
-        const wallet=await db.query("SELECT wallet_balance FROM customer_accounts WHERE user_id=$1",[userId]);
-        await db.query("ROLLBACK");
-        return {duplicate:true,balance:Number(wallet.rows[0]?.wallet_balance||0)};
+        const previous=existing.rows[0];
+        if(previous.user_id!==userId||Number(previous.amount)!==-amount||previous.transaction_type!=="SHIPMENT_DEBIT"||(previous.order_id||null)!==(orderId||null)){
+          throw Object.assign(new Error("Identificador já utilizado em outra movimentação."),{status:409});
+        }
+
+        return {duplicate:true,balance:Number(locked.rows[0].wallet_balance)};
       }
     }
     const updated=await db.query(
@@ -536,9 +541,9 @@ async function debitWallet(userId, amount, { description="", orderId=null, idemp
       ) VALUES($1,$2,'SHIPMENT_DEBIT',$3,'POSTED',$4,$5,$6,$7::jsonb)`,
       [id(),userId,-amount,description,orderId,idempotencyKey,JSON.stringify(metadata||{})]
     );
-    await db.query("COMMIT");
+
     return {duplicate:false,balance:Number(updated.rows[0].wallet_balance)};
-  }catch(error){ await db.query("ROLLBACK"); throw error; }
+  });
 }
 
 async function createTopup({ userId, amount, fee=0, totalAmount, paymentMethod, provider="ASAAS", isSimulation=false }) {
@@ -582,31 +587,32 @@ async function listTopups(userId,limit=50){
 }
 
 async function markTopupPaid(topupId){
-  const db=database();
-  await db.query("BEGIN");
-  try{
+  return withTransaction(database(),async db=>{
     const locked=await db.query("SELECT * FROM wallet_topups WHERE id=$1 FOR UPDATE",[topupId]);
     const topup=locked.rows[0];
     if(!topup) throw new Error("Recarga não encontrada.");
     if(topup.status==="PAID"){
-      await db.query("ROLLBACK");
+
       return topup;
     }
+    if(!Number.isFinite(Number(topup.amount))||Number(topup.amount)<=0)throw new Error("Valor de recarga inválido.");
     await db.query("UPDATE wallet_topups SET status='PAID',paid_at=NOW() WHERE id=$1",[topupId]);
     const updated=await db.query(
       "UPDATE customer_accounts SET wallet_balance=wallet_balance+$2,updated_at=NOW() WHERE user_id=$1 RETURNING wallet_balance",
       [topup.user_id,topup.amount]
     );
-    await db.query(
+    if(!updated.rows[0])throw new Error("Conta cliente não encontrada.");
+    const posted=await db.query(
       `INSERT INTO wallet_transactions(
        id,user_id,transaction_type,amount,status,description,external_ref,idempotency_key,metadata
       ) VALUES($1,$2,'TOPUP',$3,'POSTED','Recarga de saldo Postal',$4,$5,$6::jsonb)
-      ON CONFLICT(idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING`,
+      ON CONFLICT(idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING RETURNING id`,
       [id(),topup.user_id,topup.amount,topup.checkout_id,"topup:"+topup.id,JSON.stringify({topupId:topup.id,simulation:topup.is_simulation})]
     );
-    await db.query("COMMIT");
+
+    if(!posted.rows[0])throw new Error("Recarga com lançamento existente exige conciliação.");
     return {...topup,status:"PAID",balance:Number(updated.rows[0]?.wallet_balance||0)};
-  }catch(error){await db.query("ROLLBACK");throw error;}
+  });
 }
 
 async function updateTopupStatus(topupId,status){
@@ -654,10 +660,9 @@ async function insertClientOrder(order){
 }
 
 async function createClientOrderAndDebit(order){
-  const db=await database().connect();
   const total=round2(order.totalAmount);
-  await db.query("BEGIN");
-  try{
+  if(!Number.isFinite(total)||total<=0)throw new Error("Valor de envio inválido.");
+  return withTransaction(database(),async db=>{
     if(order.bulkRowKey){
       await db.query("SELECT pg_advisory_xact_lock(hashtext($1))",[order.clientUserId+"|"+order.bulkRowKey]);
       const previous=await db.query(
@@ -666,7 +671,7 @@ async function createClientOrderAndDebit(order){
       );
       if(previous.rows[0]){
         const balance=await db.query("SELECT wallet_balance FROM customer_accounts WHERE user_id=$1",[order.clientUserId]);
-        await db.query("ROLLBACK");
+
         return {order:previous.rows[0],balance:Number(balance.rows[0]?.wallet_balance||0),alreadyCreated:true};
       }
     }
@@ -721,10 +726,9 @@ async function createClientOrderAndDebit(order){
         JSON.stringify({freight:round2(order.freightPrice),firstMile:round2(order.firstMileFee)})
       ]
     );
-    await db.query("COMMIT");
+
     return {order:rows[0],balance:Number(wallet.rows[0].wallet_balance)};
-  }catch(error){await db.query("ROLLBACK");throw error;}
-  finally{db.release();}
+  });
 }
 
 async function getClientOrderByBulkKey(userId,key){
@@ -1097,14 +1101,15 @@ async function createBulkCollectionsAndDebit({
   userId,orderIds,address={},latitude=null,longitude=null,scheduledFor=null,notes="",
   feePerPackage=5,pointRate=3,assignedStoreId=null
 }){
-  const db=database();
   const ids=[...new Set((orderIds||[]).map(String).filter(Boolean))];
   if(!ids.length) throw new Error("Selecione ao menos um envio.");
   const totalFeePerPackage=round2(feePerPackage);
   const pointPerPackage=round2(pointRate);
+  if(!Number.isFinite(totalFeePerPackage)||!Number.isFinite(pointPerPackage)||totalFeePerPackage<0||pointPerPackage<0||pointPerPackage>totalFeePerPackage){
+    throw new Error("Configuração financeira de coleta inválida.");
+  }
 
-  await db.query("BEGIN");
-  try{
+  return withTransaction(database(),async db=>{
     const ordersRes=await db.query(
       `SELECT f.*
          FROM freight_orders f
@@ -1188,17 +1193,13 @@ async function createBulkCollectionsAndDebit({
       ]
     );
 
-    await db.query("COMMIT");
     return {
       collections:created,
       totalPackages,
       totalFee,
       balance:Number(walletRes.rows[0].wallet_balance)
     };
-  }catch(error){
-    await db.query("ROLLBACK");
-    throw error;
-  }
+  });
 }
 
 module.exports={
