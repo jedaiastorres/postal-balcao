@@ -8,6 +8,7 @@ const { PDFDocument, StandardFonts, rgb } = require("pdf-lib");
 const postalLabel = require("./postal_label");
 const db = require("./db");
 const clientDb = require("./client_db");
+const checkoutRates = require("./checkout_rates");
 const bulkShipping = require("./bulk_shipping");
 const asaas = require("./asaas");
 const ecommerce = require("./ecommerce_connectors");
@@ -2879,6 +2880,32 @@ app.get("/api/client/collections", requireAuth, requireRole("CLIENT"), async (re
     const rows=await clientDb.listCollections({clientUserId:req.user.userId},100);
     res.json({collections:rows});
   }catch(error){res.status(500).json({error:"Não foi possível carregar as coletas."});}
+});
+
+checkoutRates.register(app,{
+  pool:()=>db.pool,clientDb,requireAuth,requireRole,audit,
+  publicUrl:()=>process.env.CHECKOUT_PUBLIC_URL||
+    (process.env.RAILWAY_PUBLIC_DOMAIN?`https://${process.env.RAILWAY_PUBLIC_DOMAIN}`:process.env.APP_PUBLIC_URL)||"",
+  quote:async(user,body)=>{
+    if(!TOKEN)throw new Error("Provedor indisponível.");
+    let input;
+    try{input=publicQuote.validatePublicQuote(body,parseQuoteVolumes);}
+    catch(error){error.status=400;throw error;}
+    const {cepFrom,cepTo,volumes}=input;
+    const origin=await resolveOperationalQuoteOrigin(user,cepFrom);
+    const rate=quotePricing.pointCommissionRate(origin.store,PARTNER_COMMISSION);
+    const hubTotal=origin.overridden?round2(HUB_TRANSFER_FEE_PER_PACKAGE*volumes.length):0;
+    const sets=await mapWithConcurrency(volumes,Math.min(3,CONECTENVIO_QUOTE_CONCURRENCY),async volume=>{
+      try{
+        const result=await fetchProviderQuoteCached(origin.providerCepFrom,cepTo,volume);
+        return result.data?.error===true?[]:normalizeQuote(result.data,rate);
+      }catch(error){if(error.status===422)return [];throw error;}
+    });
+    const options=aggregateVolumeQuoteSets(sets);
+    const own=await offerPostalRegional(options,cepFrom,cepTo,hubTotal,volumes,rate);
+    if(own)options.unshift(own);
+    return options.map(option=>({...option,precoVenda:round2(Number(option.precoVenda)+(option.carrierMode==="POSTAL_OWN"?0:hubTotal))}));
+  }
 });
 
 app.get("/api/client/connections", requireAuth, requireRole("CLIENT"), async (req,res)=>{
@@ -6144,6 +6171,7 @@ async function start() {
   await db.initDb();
   if(db.pool) await whiteLabelTenantDb.init(db.pool);
   await clientDb.initClientDb();
+  await checkoutRates.init(db.pool);
   await ensureBootstrapAdmin();
   await seedDefaultCatalog();
   const webhookState=await ensureAsaasCheckoutWebhook();

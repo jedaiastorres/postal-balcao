@@ -636,7 +636,7 @@
     $("#platformCards").innerHTML=(d.supported||[]).map(p=>`
       <article class="platform-card">
         <div class="platform-logo">${escapeHtml(p.name.slice(0,2).toUpperCase())}</div>
-        <div><strong>${escapeHtml(p.name)}</strong><p>${p.code==="WOOCOMMERCE"?"Conexão nativa pronta: autorize a loja e importe pedidos pagos automaticamente.":p.code==="LOJA_INTEGRADA"?"Conexão nativa por personal token, armazenado de forma criptografada.":p.code==="SHOPIFY"&&p.ready?"Conexão Shopify nativa: autorize a loja para importar pedidos pagos e ainda não enviados.":p.code==="NUVEMSHOP"&&p.ready?"OAuth nativo pronto para autorização da loja.":p.ready===false?"Aguardando credenciais e aprovação do aplicativo da plataforma.":"Importe pedidos e centralize fretes, etiquetas, coletas e rastreamento na Postal."}</p></div>
+        <div><strong>${escapeHtml(p.name)}</strong><p>${p.code==="WOOCOMMERCE"?"Importe pedidos pagos e configure o plugin piloto para oferecer Postal Serviços no checkout.":p.code==="LOJA_INTEGRADA"?"Importação de pedidos por personal token. Frete no checkout ainda não disponível.":p.code==="SHOPIFY"&&p.ready?"Importação de pedidos por OAuth. Frete no checkout depende de adaptador, permissões e plano da loja.":p.code==="NUVEMSHOP"&&p.ready?"Importação por OAuth. Frete no checkout depende da aprovação do aplicativo logístico.":p.ready===false?"Aguardando credenciais e aprovação do aplicativo da plataforma.":"Importe pedidos e centralize fretes, etiquetas, coletas e rastreamento na Postal."}</p></div>
         <button class="primary" type="button" data-platform="${escapeHtml(p.code)}" ${connectedPlatforms.has(p.code)||p.ready===false?"disabled":""}>${connectedPlatforms.has(p.code)?"Já adicionada":p.ready===false?"Aguardando configuração":"Adicionar loja"}</button>
       </article>`).join("");
     $("#platformCards [data-platform]").forEach(btn=>btn.addEventListener("click",async()=>{
@@ -685,6 +685,7 @@
         <div><span>Status</span><strong>${escapeHtml(statusLabel(x.status))}</strong><small>${x.lastSyncAt?"Última sincronização: "+new Date(x.lastSyncAt).toLocaleString("pt-BR"):"Ainda não sincronizada"}</small></div>
         <div><span>Pedidos</span><strong>${Number(x.importedOrders||0)}</strong><small>${escapeHtml(x.lastError||"")}</small></div>
         <div class="inventory-actions">
+          ${x.platform==="WOOCOMMERCE"&&x.status==="CONNECTED"?`<button class="primary" type="button" data-checkout="${escapeHtml(x.id)}">Frete Postal no checkout</button>`:""}
           ${x.authorizationUrl?`<button class="primary" type="button" data-auth="${escapeHtml(x.authorizationUrl)}">Autorizar</button>`:""}
           ${x.platform==="LOJA_INTEGRADA"&&x.status!=="CONNECTED"?`<button class="primary" type="button" data-li-token="${escapeHtml(x.id)}">Configurar token</button>`:""}
           <button class="ghost" type="button" data-sync="${escapeHtml(x.id)}" ${!["CONNECTED","ERROR"].includes(x.status)?"disabled":""}>Sincronizar</button>
@@ -693,6 +694,38 @@
       </div>`).join(""):'<div class="empty-state">Nenhuma loja adicionada ainda.</div>';
 
     $("#connectionsList [data-auth]").forEach(btn=>btn.addEventListener("click",()=>window.open(btn.dataset.auth,"_blank","noopener")));
+    $("#connectionsList [data-checkout]").forEach(btn=>btn.addEventListener("click",async()=>{
+      try{
+        const endpoint="/api/client/connections/"+encodeURIComponent(btn.dataset.checkout)+"/checkout";
+        const status=await api(endpoint);
+        const dialog=document.createElement("dialog");
+        dialog.className="panel";
+        dialog.style.cssText="max-width:620px;width:calc(100% - 32px);max-height:90vh;overflow:auto";
+        dialog.innerHTML=`<h3>Postal Serviços no checkout · piloto WooCommerce</h3>
+          <p>Instale o plugin na loja, adicione Postal Serviços à zona de entrega e configure a embalagem. Homologue uma compra de teste antes de oferecer aos compradores.</p>
+          <p>Somente cotação: não contrata fretes nem debita saldo. A postagem continua sendo confirmada na Postal.</p>
+          <p data-checkout-status>${status.enabled?"Chave de cotação habilitada. Isso não confirma a instalação na loja.":"Cotação da loja desabilitada."}</p>
+          <p><a href="/downloads/postal-servicos-woocommerce.zip" download>Baixar plugin WooCommerce</a> · <a href="/checkout-postal.html" target="_blank" rel="noopener">Instruções de instalação</a></p>
+          <div data-checkout-secrets hidden><label>URL da cotação<input data-checkout-url readonly></label><label>Chave exclusiva da loja (copie agora)<input data-checkout-key readonly autocomplete="off"></label><p>A chave não será exibida novamente. Guarde somente nas configurações do plugin.</p></div>
+          <div class="inventory-actions"><button class="primary" type="button" data-generate>Gerar nova chave</button><button class="ghost" type="button" data-disable>Desabilitar</button><button class="ghost" type="button" data-close>Fechar</button></div>`;
+        document.body.appendChild(dialog);dialog.showModal();
+        dialog.addEventListener("close",()=>{dialog.querySelector("[data-checkout-key]").value="";dialog.remove();},{once:true});
+        dialog.querySelector("[data-close]").onclick=()=>dialog.close();
+        const action=async enabled=>{
+          if(enabled&&!confirm("Gerar uma nova chave revoga a anterior. Continuar?"))return;
+          const buttons=dialog.querySelectorAll("button");buttons.forEach(button=>button.disabled=true);
+          try{
+            const result=await api(endpoint,{method:"POST",body:JSON.stringify({enabled})});
+            dialog.querySelector("[data-checkout-status]").textContent=enabled?"Chave habilitada. Instale e teste o plugin na loja.":"Chave desabilitada. A loja não receberá novas cotações.";
+            dialog.querySelector("[data-checkout-secrets]").hidden=!enabled;
+            dialog.querySelector("[data-checkout-url]").value=result.endpoint||"";
+            dialog.querySelector("[data-checkout-key]").value=result.key||"";
+          }catch(error){toast(error.message,"error");}finally{buttons.forEach(button=>button.disabled=false);}
+        };
+        dialog.querySelector("[data-generate]").onclick=()=>action(true);
+        dialog.querySelector("[data-disable]").onclick=()=>action(false);
+      }catch(error){toast(error.message,"error");}
+    }));
     $("#connectionsList [data-li-token]").forEach(btn=>btn.addEventListener("click",async()=>{
       const token=prompt("Cole o personal token da Loja Integrada. Ele será criptografado e não será exibido novamente:","");
       if(!token)return;

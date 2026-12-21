@@ -18,5 +18,9 @@ jobs:
         run: npm ci
       - name: Rodar testes automatizados
         run: npm test
+      - name: Validar plugin WooCommerce
+        run: |
+          php -l integrations/woocommerce/postal-servicos/postal-servicos.php
+          php test/woocommerce_plugin.php
       - name: Verificar vulnerabilidades das dependências
         run: npm audit --audit-level=moderate
