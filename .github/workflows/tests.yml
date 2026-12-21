@@ -18,3 +18,5 @@ jobs:
         run: npm ci
       - name: Rodar testes automatizados
         run: npm test
+      - name: Verificar vulnerabilidades das dependências
+        run: npm audit --audit-level=moderate

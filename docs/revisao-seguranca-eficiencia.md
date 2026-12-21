@@ -1,5 +1,11 @@
 # Revisão de segurança, consistência e eficiência
 
+## Complemento: alertas de dependências de planilhas resolvidos
+
+Após a publicação da revisão inicial (#55), a cadeia `exceljs → archiver / zip-stream → archiver-utils → glob` foi atualizada por override direcionado a `archiver-utils`. O lockfile passou a resolver ambas as cópias para `glob@14.0.9`, que inclui a correção do GHSA-c6wh-w8c3-cv3g. Não houve downgrade de ExcelJS nem alteração dos modelos ou regras financeiras.
+
+O resultado atual de `npm audit` é **zero vulnerabilidades**, incluindo os cinco alertas moderados descritos historicamente abaixo. Os testes adicionais verificam exclusões absolutas em diretórios com chaves literais nos dois consumidores de glob e a escrita/leitura Excel por streaming com preservação de CEPs, valores e formatação. A suíte completa passa com **249 testes**. Isso resolve a pendência de dependências; limites de descompressão de uploads e as demais recomendações do relatório continuam sendo trabalhos separados.
+
 ## Escopo e situação
 
 Revisão do código a partir de `259485b` (main), com verificação somente de leitura da aplicação publicada em https://postal-balcao-production.up.railway.app. A aplicação respondeu ao health check e o último deployment consultado estava saudável, com uma réplica. As correções deste relatório estão em uma proposta de alteração; não foram aplicadas à produção nesta revisão.
