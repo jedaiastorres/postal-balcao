@@ -92,13 +92,7 @@ function tariffOption(route,tariff,{volumeCount=1,commissionRate=0.2}={}) {
 
 // Tabela Loggi PA INT 3 / PA INT 2 B, coluna "dentro do prazo",
 // acrescida de 10,60%. Aplicável somente à venda Postal Regional
-// com origem em Parauapebas e destino listado na tabela recebida.
-const loggiDestinations = new Set([
-  "Rio Maria", "Tucumã", "Xinguara", "Sapucaia", "Água Azul do Norte",
-  "Ourilândia do Norte", "São Félix do Xingu", "Pau D'Arco",
-  "Cumaru do Norte", "Bannach", "Conceição do Araguaia",
-  "Floresta do Araguaia", "Redenção", "Santana do Araguaia"
-].map(canonical));
+// entre quaisquer cidades cobertas pela Postal Regional.
 const loggiWeightBands = Object.freeze([
   [300,1244],[500,1274],[750,1319],[1000,1349],[1250,1394],
   [1500,1424],[2000,1499],[2500,1653],[3000,1731],[3500,1810],
@@ -107,8 +101,7 @@ const loggiWeightBands = Object.freeze([
   [20000,4407],[25000,5194],[30000,5981]
 ]);
 function loggiRegionalOption(route,volumes,commissionRate=0.2,deadlineDays=null) {
-  if (!route || canonical(route.originCity)!==canonical("Parauapebas") ||
-      !loggiDestinations.has(canonical(route.destinationCity)) || !eligibleVolumes(volumes)) return null;
+  if (!route || !eligibleVolumes(volumes)) return null;
   const days=Number(deadlineDays);
   if (!Number.isInteger(days)||days<1||days>30) return null;
   let totalCents=0;
