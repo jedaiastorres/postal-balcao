@@ -89,9 +89,50 @@ function tariffOption(route,tariff,{volumeCount=1,commissionRate=0.2}={}) {
   };
 }
 
+
+// Tabela Loggi PA INT 3 / PA INT 2 B, coluna "dentro do prazo",
+// acrescida de 10,60%. Aplicável somente à venda Postal Regional
+// com origem em Parauapebas e destino listado na tabela recebida.
+const loggiDestinations = new Set([
+  "Rio Maria", "Tucumã", "Xinguara", "Sapucaia", "Água Azul do Norte",
+  "Ourilândia do Norte", "São Félix do Xingu", "Pau D'Arco",
+  "Cumaru do Norte", "Bannach", "Conceição do Araguaia",
+  "Floresta do Araguaia", "Redenção", "Santana do Araguaia"
+].map(canonical));
+const loggiWeightBands = Object.freeze([
+  [300,1244],[500,1274],[750,1319],[1000,1349],[1250,1394],
+  [1500,1424],[2000,1499],[2500,1653],[3000,1731],[3500,1810],
+  [4000,1889],[5000,2046],[7500,2440],[10000,2833],[11000,2990],
+  [12000,3148],[13000,3305],[14000,3463],[15000,3620],
+  [20000,4407],[25000,5194],[30000,5981]
+]);
+function loggiRegionalOption(route,volumes,commissionRate=0.2,deadlineDays=null) {
+  if (!route || canonical(route.originCity)!==canonical("Parauapebas") ||
+      !loggiDestinations.has(canonical(route.destinationCity)) || !eligibleVolumes(volumes)) return null;
+  const days=Number(deadlineDays);
+  if (!Number.isInteger(days)||days<1||days>30) return null;
+  let totalCents=0;
+  for (const volume of volumes) {
+    const band=loggiWeightBands.find(([max])=>Number(volume.weightGrams)<=max);
+    if (!band) return null;
+    totalCents+=Math.round(band[1]*1.106);
+  }
+  const total=totalCents/100;
+  const commission=Math.round(total*Math.max(0,Math.min(1,Number(commissionRate)||0))*100)/100;
+  return {
+    carrierMode:"POSTAL_OWN",postalCompanyId:-1,transportadora:"Postal Serviços",
+    produto:"Postal Regional",codigoServico:"POSTAL_REGIONAL",
+    prazoEntrega:days,prazoEstimado:true,
+    prazoReferencia:"Prazo operacional cadastrado; confirmar entrega",
+    precoVenda:total,comissaoParceiro:commission,providerCost:0,
+    postalMargin:Math.round((total-commission)*100)/100,route,recommended:true,
+    tariffFallback:false,priceSource:"LOGGI_PA_2027_10_6"
+  };
+}
+
 function isOwnSelection(selection) {
   return selection?.carrierMode === "POSTAL_OWN" &&
     selection?.service === "Postal Regional" && Number(selection?.postalCompanyId) === -1;
 }
 
-module.exports = {cities, canonical, parseLocation, coveredRoute, matchesCity, eligibleVolumes, regionalOption, tariffOption, isOwnSelection};
+module.exports = {cities, canonical, parseLocation, coveredRoute, matchesCity, eligibleVolumes, regionalOption, tariffOption, loggiRegionalOption, isOwnSelection};
