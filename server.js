@@ -881,8 +881,12 @@ async function offerPostalRegional(partnerOptions, cepFrom, cepTo, hubTransferTo
   ]);
   const route=postalRegional.coveredRoute(origin,destination);
   if(!route)return null;
-  if(partnerOptions.length)return postalRegional.regionalOption(partnerOptions,route,{hubTransferTotal});
   const tariff=await db.getPostalTariff(route.originCity,route.destinationCity);
+  const partnerDeadlines=partnerOptions.map(o=>Number(o.prazoEntrega)).filter(d=>Number.isInteger(d)&&d>=1&&d<=30);
+  const deadline=Number(tariff?.deadline_days)|| (partnerDeadlines.length?Math.min(...partnerDeadlines):null);
+  const weightPriced=postalRegional.loggiRegionalOption(route,volumes,commissionRate,deadline);
+  if(weightPriced)return weightPriced;
+  if(partnerOptions.length)return postalRegional.regionalOption(partnerOptions,route,{hubTransferTotal});
   return postalRegional.tariffOption(route,tariff,{volumeCount:volumes.length,commissionRate});
 }
 
