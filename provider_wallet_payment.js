@@ -34,7 +34,7 @@ async function settleWalletCart(p,{enabled=false,repository,provider,allowGuarde
   const attempt=await repository.get(p);
   if(attempt&&!matches(attempt,p))return outcome("REVIEW");
   let cart;
-  try{cart=guarded&&!attempt?await provider.preflight(p):await provider.inspect(p.cartId);}catch{return outcome("INSPECTION_PENDING");}
+  try{cart=guarded&&!attempt?await provider.preflight(p):await provider.inspect(p.cartId);}catch(e){return outcome(guarded&&e?.message==="BROWSER_BUDGET_EXHAUSTED"?"BUDGET_EXHAUSTED":"INSPECTION_PENDING");}
   if(!identity(cart,p))return outcome("REVIEW");
   if(cart.paymentState==="PAID"){
     // Não cobrar novamente. A conciliação precisa comprovar o valor pago.

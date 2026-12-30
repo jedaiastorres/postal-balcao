@@ -96,3 +96,18 @@ test("reinício após claim sem confirmação bloqueia nova cobrança",async()=>
   assert.equal((await f.run()).status,"RECONCILIATION_PENDING");
   assert.equal(f.counts()[0],0);
 });
+test("adaptador híbrido sem orçamento deixa carrinho pendente, sem claim ou débito",async()=>{
+  const f=fixture({provider:{supportsAtomicSettlement:false,supportsGuardedBrowser:true,async preflight(){throw Error("BROWSER_BUDGET_EXHAUSTED");}}});
+  assert.equal((await f.run(original,{...f.deps,allowGuardedBrowser:true})).status,"BUDGET_EXHAUSTED");
+  assert.equal(f.attempt(),null);
+  assert.equal(f.counts()[0],0);
+});
+test("adaptador híbrido usa pré-validação e não retorna ao navegador após tentativa incerta",async()=>{
+  let preflights=0,calls=0;
+  const f=fixture({provider:{supportsAtomicSettlement:false,supportsGuardedBrowser:true,async preflight(){preflights++;return this.inspect();},async payExistingCart(){calls++;throw Error("timeout");}}});
+  const deps={...f.deps,allowGuardedBrowser:true};
+  assert.equal((await f.run(original,deps)).status,"RECONCILIATION_PENDING");
+  assert.equal(preflights,2);assert.equal(calls,1);
+  assert.equal((await f.run(original,deps)).status,"RECONCILIATION_PENDING");
+  assert.equal(preflights,2);assert.equal(calls,1);
+});
