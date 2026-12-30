@@ -1,5 +1,6 @@
 "use strict";
 const sync=require("./shipment_sync");
+const {createBrowserQueue,budgetConfig,schema:budgetSchema}=require("./provider_browser_queue");
 const {settleWalletCart,createWalletPaymentRepository}=require("./provider_wallet_payment");
 const ORIGIN="https://app.conectenvios.com.br";
 const numericId=v=>/^[1-9][0-9]{0,17}$/.test(String(v||""));
@@ -45,8 +46,9 @@ function config(env=process.env){
   const since=Date.parse(env.CONECTENVIOS_BROWSER_FROM||"");
   const account=String(env.CONECTENVIOS_BROWSER_ACCOUNT||"").trim();
   // No implicit activation. LIVE requires explicit acknowledgement after homologation.
-  const live=mode==="LIVE"&&env.CONECTENVIOS_BROWSER_LIVE_ACK==="VERIFIED_PROVIDER_AND_SESSION";
-  return {mode:mode==="DRY_RUN"?"DRY_RUN":live?"LIVE":"OFF",since,account};
+  const live=mode==="LIVE"&&env.CONECTENVIOS_BROWSER_LIVE_ACK==="VERIFIED_PROVIDER_AND_SESSION"&&
+    env.CONECTENVIOS_BROWSER_FINANCIAL_ACK==="WITHIN_EXISTING_PLAN_VERIFIED";
+  return {mode:mode==="DRY_RUN"?"DRY_RUN":live?"LIVE":"OFF",since,account,budget:budgetConfig(env)};
 }
 
 async function openBrowserSession(){
@@ -56,7 +58,7 @@ async function openBrowserSession(){
   try{storageState=JSON.parse(state);}catch{throw Error("BROWSER_SESSION_INVALID");}
   if(!Array.isArray(storageState.cookies)||!storageState.cookies.length)throw Error("BROWSER_SESSION_INVALID");
   const {chromium}=require("playwright-core");
-  const browser=await chromium.launch({headless:true,...(process.env.CONECTENVIOS_BROWSER_EXECUTABLE?{executablePath:process.env.CONECTENVIOS_BROWSER_EXECUTABLE}:{})});
+  const browser=await chromium.launch({headless:true,timeout:15000,args:["--disable-dev-shm-usage"],executablePath:process.env.CONECTENVIOS_BROWSER_EXECUTABLE||"/usr/bin/chromium"});
   try {
     const context=await browser.newContext({storageState,locale:"pt-BR",acceptDownloads:false});
     const page=await context.newPage();
@@ -93,8 +95,9 @@ async function inspectPage(page,cartId,expectedTotalCents,account,{click=false}=
   return {checked:true,clicked:click};
 }
 
-function createBrowserAdapter({provider,account,openSession=openBrowserSession}){
+function createBrowserAdapter({provider,account,openSession=openBrowserSession,getPage}){
   async function withPage(p,click){
+    if(getPage)return inspectPage(await getPage(),p.cartId,p.expectedTotalCents,account,{click});
     const session=await openSession();
     try{return await inspectPage(session.page,p.cartId,p.expectedTotalCents,account,{click});}
     finally{await session.close();}
@@ -121,43 +124,33 @@ function createBrowserAdapter({provider,account,openSession=openBrowserSession})
     }
   };
 }
-function createHybridCheckout({pool,provider,env=process.env,openSession}){
+function createHybridCheckout({pool,provider,env=process.env,openSession=openBrowserSession}){
   const cfg=config(env);
   const repository=pool?createWalletPaymentRepository(pool):null;
-  const enabled=cfg.mode!=="OFF"&&Number.isFinite(cfg.since)&&!!cfg.account&&!!pool;
-  const adapter=createBrowserAdapter({provider,account:cfg.account,openSession});
+  const enabled=cfg.mode!=="OFF"&&Number.isFinite(cfg.since)&&!!cfg.account&&!!pool&&!!cfg.budget;
   let initialized=false;
-  return {
-    enabled,
-    mode:cfg.mode,
-    async init(){
-      if(enabled&&cfg.mode==="LIVE"){await repository.init();initialized=true;}
-    },
-    eligible(paidAt){return enabled&&Number.isFinite(Date.parse(paidAt))&&Date.parse(paidAt)>=cfg.since;},
-    async process(p){
-      if(!enabled)return {status:"DISABLED"};
-      if(!p.customerPaymentConfirmed||p.isSimulation||!this.eligible(p.paidAt))return {status:"INELIGIBLE"};
-      // Always check cart, packages, cost, balance and visible authenticated checkout.
+  const queue=enabled?createBrowserQueue({pool,budget:cfg.budget,openSession,onLease:stats=>console.log("CONECTENVIOS_BROWSER_USAGE",JSON.stringify(stats)),async run(p,getPage){
+      const adapter=createBrowserAdapter({provider,account:cfg.account,getPage});
       if(cfg.mode==="DRY_RUN"){
         try{
           const c=await adapter.preflight(p);
           if(!idsMatch(c.packageIds,p.packageIds)||c.totalCents!==p.expectedTotalCents)return {status:"REVIEW"};
           return {status:c.paymentState==="PAID"?"ALREADY_PAID":"DRY_RUN_READY"};
-        }catch{return {status:"REVIEW"};}
+        }catch(e){return {status:e.message==="BROWSER_BUDGET_EXHAUSTED"?"BUDGET_EXHAUSTED":"REVIEW"};}
       }
-      if(!initialized)return {status:"DISABLED"};
-      // Serialize all local payments using the same account balance across replicas.
-      const client=await pool.connect();
-      let locked=false, broken=false;
-      try{
-        const r=await client.query("SELECT pg_try_advisory_lock(76013491,1) AS locked");
-        locked=r.rows[0]?.locked===true;
-        if(!locked)return {status:"ACCOUNT_BUSY"};
-        return await settleWalletCart(p,{enabled:true,repository,provider:adapter,allowGuardedBrowser:true});
-      }finally{
-        if(locked)try{await client.query("SELECT pg_advisory_unlock(76013491,1)");}catch{broken=true;}
-        client.release(broken);
-      }
+      return settleWalletCart(p,{enabled:true,repository,provider:adapter,allowGuardedBrowser:true});
+  }}):null;
+  return {
+    enabled,
+    mode:cfg.mode,
+    async init(){
+      if(enabled){await pool.query(budgetSchema);if(cfg.mode==="LIVE")await repository.init();initialized=true;}
+    },
+    eligible(paidAt){return enabled&&Number.isFinite(Date.parse(paidAt))&&Date.parse(paidAt)>=cfg.since;},
+    async process(p){
+      if(!enabled||!initialized)return {status:"DISABLED"};
+      if(p.customerPaymentConfirmed!==true||p.isSimulation!==false||!this.eligible(p.paidAt))return {status:"INELIGIBLE"};
+      return queue.enqueue(p);
     }
   };
 }
