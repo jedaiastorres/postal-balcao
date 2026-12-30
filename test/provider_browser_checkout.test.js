@@ -1,0 +1,47 @@
+"use strict";
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const {inspectPage,inspectApi,createHybridCheckout,safeCents,config}=require("../provider_browser_checkout");
+const cartId="190311",account="POSTAL TESTE",price=20060;
+function fixture({wrongAccount=false,wrongPrice=false,duplicate=false,redirect=false,noFunds=false,disabled=false}={}){
+ let clicks=0,url="";
+ const control=(present=true,extra={})=>({count:async()=>present?1:0,isVisible:async()=>present,isEnabled:async()=>!disabled,...extra});
+ const label="PAGAR COM CRÉDITOS · R$ "+(wrongPrice?"201,60":"200,60");
+ const page={goto:async target=>{url=redirect?"https://app.conectenvios.com.br/login":target;},url:()=>url,
+ getByText:(s)=>control(s===account?!wrongAccount:s==="Seus créditos cobrem o total. Nenhuma cobrança extra."?!noFunds:true),
+ getByRole:(_,opts)=>control(opts.name.test(label),{count:async()=>opts.name.test(label)?(duplicate?2:1):0,innerText:async()=>label,click:async()=>{clicks++;}})};
+ return {page,clicks:()=>clicks};
+}
+const provider=(opts={})=>async(path)=>{
+ if(path==="/user/balance")return {data:{balance:opts.balance??"3332.81"}};
+ return {data:{id:opts.id??cartId,packages:opts.packages??[{id:123,cart_id:cartId,postal_service_price:200.60}],...(opts.paid===undefined?{}:{paid:opts.paid})}};
+};
+const input={cartId,packageIds:["123"],expectedTotalCents:price,accountScope:"postal-conectenvios",source:"BALCAO",orderId:"test-1",paidAt:"2026-12-30T12:00:00Z",customerPaymentConfirmed:true,isSimulation:false};
+test("centavos estritos e modo desativado por padrão",()=>{
+ assert.equal(safeCents("200.60"),price);for(const x of ["200.601","R$ 200,60","1e2",null,-1])assert.equal(safeCents(x),null);
+ assert.equal(config({CONECTENVIOS_BROWSER_MODE:"LIVE"}).mode,"OFF");
+});
+test("navegador: somente um clique no carrinho, preço e conta corretos",async()=>{
+ const f=fixture();await inspectPage(f.page,cartId,price,account);assert.equal(f.clicks(),0);
+ await inspectPage(f.page,cartId,price,account,{click:true});assert.equal(f.clicks(),1);
+});
+for(const condition of ["wrongAccount","wrongPrice","duplicate","redirect","noFunds","disabled"]){
+ test("navegador bloqueia "+condition,async()=>{
+  const f=fixture({[condition]:true});await assert.rejects(inspectPage(f.page,cartId,price,account,{click:true}));assert.equal(f.clicks(),0);
+ });
+}
+test("API de leitura: total, saldo, IDs e estado explícito",async()=>{
+ const c=await inspectApi(provider({paid:true}),cartId);
+ assert.deepEqual(c,{cartId,packageIds:["123"],totalCents:price,balanceCents:333281,paymentState:"PAID"});
+});
+test("API rejeita carrinho divergente, pacote alheio e pagamento parcial",async()=>{
+ for(const options of [{id:"1"},{packages:[{id:1,cart_id:2,postal_service_price:200.6}]},{packages:[{id:1,paid:true,postal_service_price:100},{id:2,paid:false,postal_service_price:100.6}]}])
+  await assert.rejects(inspectApi(provider(options),cartId));
+});
+test("DRY_RUN: confirma tela sem clicar, sem criar tentativa ou alterar saldo",async()=>{
+ const f=fixture();const h=createHybridCheckout({pool:{},provider:provider(),env:{CONECTENVIOS_BROWSER_MODE:"DRY_RUN",CONECTENVIOS_BROWSER_FROM:"2026-12-30T00:00:00Z",CONECTENVIOS_BROWSER_ACCOUNT:account},openSession:async()=>({page:f.page,close:async()=>{}})});
+ await h.init();assert.deepEqual(await h.process(input),{status:"DRY_RUN_READY"});
+ for(const delta of [{customerPaymentConfirmed:false},{isSimulation:true},{paidAt:"2026-12-29T23:00:00Z"}])assert.equal((await h.process({...input,...delta})).status,"INELIGIBLE");
+ assert.equal((await h.process({...input,expectedTotalCents:price+1})).status,"REVIEW");
+ assert.equal((await h.process({...input,packageIds:["999"]})).status,"REVIEW");assert.equal(f.clicks(),0);
+});

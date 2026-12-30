@@ -24,16 +24,17 @@ const outcome=(status)=>({status});
 // O adaptador deve garantir pagamento atômico do carrinho existente,
 // proteção contra alteração do preço/duplo débito e reconciliação por referência.
 // Em caso de resultado incerto, NUNCA repetimos a chamada de pagamento.
-async function settleWalletCart(p,{enabled=false,repository,provider}={}){
+async function settleWalletCart(p,{enabled=false,repository,provider,allowGuardedBrowser=false}={}){
   if(!enabled)return outcome("DISABLED");
   if(!valid(p))return outcome("INELIGIBLE");
-  if(!repository||provider?.supportsAtomicSettlement!==true||
+  const guarded=allowGuardedBrowser===true&&provider?.supportsGuardedBrowser===true&&typeof provider.preflight==="function";
+  if(!repository||(!guarded&&provider?.supportsAtomicSettlement!==true)||
      typeof provider.inspect!=="function"||typeof provider.payExistingCart!=="function")
     return outcome("ADAPTER_UNVERIFIED");
   const attempt=await repository.get(p);
   if(attempt&&!matches(attempt,p))return outcome("REVIEW");
   let cart;
-  try{cart=await provider.inspect(p.cartId);}catch{return outcome("INSPECTION_PENDING");}
+  try{cart=guarded&&!attempt?await provider.preflight(p):await provider.inspect(p.cartId);}catch{return outcome("INSPECTION_PENDING");}
   if(!identity(cart,p))return outcome("REVIEW");
   if(cart.paymentState==="PAID"){
     // Não cobrar novamente. A conciliação precisa comprovar o valor pago.
@@ -51,7 +52,7 @@ async function settleWalletCart(p,{enabled=false,repository,provider}={}){
   try{
     // Nova leitura antes de qualquer débito; o provedor também deve revalidar
     // atomicamente os dados esperados no exato momento do pagamento.
-    cart=await provider.inspect(p.cartId);
+    cart=guarded?await provider.preflight(p):await provider.inspect(p.cartId);
     if(identity(cart,p)&&cart.paymentState==="PAID"&&cart.totalCents===p.expectedTotalCents){
       await repository.finish(p,"CONFIRMED");
       return outcome("CONFIRMED");
