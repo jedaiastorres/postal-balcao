@@ -1024,7 +1024,7 @@ async function readShippingPdf(raw){
 async function materializeCart(cart,expected=1){
   const shipment=shipmentFromProviderCart(cart,expected);
   if(shipment.ready||shipment.providerPaid===false||!shipment.cartId)return shipment;
-  const pdf=await pendingLabels.collectLabels(shipment,expected,readShippingPdf);
+  const pdf=await pendingLabels.collectLabelsBackground(shipment,expected,readShippingPdf);
   if(!pdf)return shipment;
   shipment.pdfReady=true;
   const result=await providerFetch("/cart/"+encodeURIComponent(shipment.cartId),{method:"GET",timeout:30000}).catch(()=>null);
