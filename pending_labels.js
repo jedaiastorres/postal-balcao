@@ -1,9 +1,35 @@
 "use strict";
 const {PDFDocument}=require("pdf-lib");
 
-async function collectLabels(shipment,count,read){
+// Avoid repeatedly downloading both PDF formats when the provider demands payment.
+// No payment status is inferred from HTTP 402; poll cart normally.
+// The manual document endpoint intentionally does not use this cooldown.
+function createPaymentRequiredBackoff({now=Date.now,delayMs=300000,maxEntries=512}={}){
+  const entries=new Map();
+  const key=s=>String(s.cartId);
+  return {
+    blocked(shipment){
+      const k=key(shipment),entry=entries.get(k);
+      if(!entry)return false;
+      // If the upstream API newly confirms paid, retry immediately.
+      if(entry.until<=now()||(!entry.paid&&shipment.providerPaid===true)){
+        entries.delete(k);return false;
+      }
+      return true;
+    },
+    block(shipment){
+      const k=key(shipment);
+      entries.delete(k);
+      while(entries.size>=maxEntries)entries.delete(entries.keys().next().value);
+      entries.set(k,{until:now()+delayMs,paid:shipment.providerPaid===true});
+    }
+  };
+}
+const automaticBackoff=createPaymentRequiredBackoff();
+async function collectLabels(shipment,count,read,{backoff=null}={}){
   if(shipment.providerPaid===false||!shipment.cartId||shipment.volumes?.length!==count||
      /cancel|refund|unpaid|aguardando pagamento/i.test(shipment.providerStatus||""))return null;
+  if(backoff?.blocked(shipment))return null;
   const pdfs=[],seen=new Set();
   for(const v of shipment.volumes){
     const urls=[...new Set([v.labelA6Url,v.labelA4Url].filter(Boolean))];
@@ -19,6 +45,11 @@ async function collectLabels(shipment,count,read){
         v.pdfReady=true;v.printUrl=url;found=true;
         break;
       }catch(e){
+        if(Number(e.httpStatus)===402&&backoff){
+          backoff.block(shipment);
+          console.info("LABEL_PAYMENT_REQUIRED",shipment.cartId);
+          return null;
+        }
         console.warn("LABEL_FETCH",shipment.cartId,Number(e.httpStatus)||0,e.code==="PDF_ORIGIN"?"origin":"pending");
       }
     }
@@ -41,4 +72,7 @@ function eligible(o){
 function available(o){
   return eligible(o)&&o.shipment_volumes?.length===Number(o.package_count||1)&&o.shipment_volumes.every(v=>v.pdfReady===true);
 }
-module.exports={collectLabels,eligible,available};
+function collectLabelsBackground(shipment,count,read){
+  return collectLabels(shipment,count,read,{backoff:automaticBackoff});
+}
+module.exports={collectLabels,collectLabelsBackground,createPaymentRequiredBackoff,eligible,available};
