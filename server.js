@@ -1884,6 +1884,28 @@ async function refreshMissingDeclarations(){
   }
 }
 
+const {createHybridCheckout,safeCents:checkoutCents}=require("./provider_browser_checkout");
+const hybridCheckout=createHybridCheckout({pool:db.pool,provider:providerFetch});
+async function settleBalcaoProviderCart(order){
+  if(!hybridCheckout.eligible(order.paid_at)||!paymentOperational()||asaas.isSandbox()||
+     order.is_simulation!==false||order.payment_status!=="PAID"||order.status!=="PROVIDER_PAYMENT_PENDING"||
+     order.package_data?.carrierMode==="POSTAL_OWN"||!order.payment_checkout_id||
+     order.provider_payment_status==="PAID_AWAITING_LABEL")return;
+  const ids=(order.shipment_volumes||[]).map(v=>String(v.packageId||""));
+  const expected=checkoutCents(order.provider_cost);
+  if(!expected||ids.length!==Number(order.package_count||1)||ids.some(id=>!/^\d+$/.test(id)))return;
+  const current=await db.pool.query(`SELECT id FROM freight_orders WHERE id=$1 AND conect_cart_id=$2
+    AND payment_checkout_id=$3 AND payment_status='PAID' AND status='PROVIDER_PAYMENT_PENDING'
+    AND provider_cost=$4 AND shipment_volumes=$5::jsonb AND is_simulation=FALSE`,
+    [order.id,order.conect_cart_id,order.payment_checkout_id,order.provider_cost,JSON.stringify(order.shipment_volumes)]);
+  if(current.rows.length!==1)return;
+  const payment=await asaas.asaasFetch("/payments?checkoutSession="+encodeURIComponent(order.payment_checkout_id),{method:"GET"});
+  if(!sync.confirmedCheckout(order,payment))return;
+  const result=await hybridCheckout.process({accountScope:"postal-conectenvios",source:"BALCAO",
+    orderId:String(order.id),cartId:String(order.conect_cart_id),packageIds:ids,expectedTotalCents:expected,
+    paidAt:order.paid_at,customerPaymentConfirmed:true,isSimulation:false});
+  console.log("CONECTENVIOS_HYBRID",order.id,result.status);
+}
 let checkingShipments=false;
 async function processPendingProviderPayments() {
   if (!process.env.DATABASE_URL || !ENABLE_SHIPMENT_CREATION || !TOKEN) return;
@@ -1912,6 +1934,7 @@ async function processPendingProviderPayments() {
     for (const order of confirmations) {
       try {
         console.log("CONECTENVIOS_CONFIRMATION_POLL", order.id, order.conect_cart_id);
+        try{await settleBalcaoProviderCart(order);}catch{console.warn("CONECTENVIOS_HYBRID_PENDING",order.id);}
         await refreshShipmentFromProvider(order);
       } catch (error) {
         await db.updateProviderPayment(order.id,{
@@ -4307,7 +4330,7 @@ interlineApi.install({
 
 // Portal independente com cookies, contas e isolamento próprios de White Label.
 const wlPostings=require("./white_label_postings").create({
-  pool:db.pool,asaas,provider:providerFetch,parseCart:shipmentFromProviderCart,
+  pool:db.pool,asaas,provider:providerFetch,parseCart:shipmentFromProviderCart,hybridCheckout,
   readLabel:readShippingPdf,fetchExistingLabels,
   refreshCart:async(raw,id)=>{
     await sync.enrichCart(raw,id,providerFetch);
@@ -6173,6 +6196,7 @@ async function ensureAsaasCheckoutWebhook() {
 
 async function start() {
   await db.initDb();
+  try{await hybridCheckout.init();}catch{console.warn("CONECTENVIOS_HYBRID_INIT_BLOCKED");}
   if(db.pool) await whiteLabelTenantDb.init(db.pool);
   await clientDb.initClientDb();
   await checkoutRates.init(db.pool);

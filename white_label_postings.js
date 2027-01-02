@@ -24,6 +24,7 @@ async function init(pool){
  FOREIGN KEY(carrier_id,point_id) REFERENCES wl_points(carrier_id,id));
  ALTER TABLE wl_postings ADD COLUMN IF NOT EXISTS declaration_url TEXT;
  ALTER TABLE wl_postings ADD COLUMN IF NOT EXISTS provider_paid BOOLEAN;
+ ALTER TABLE wl_postings ADD COLUMN IF NOT EXISTS provider_package_id TEXT;
  CREATE INDEX IF NOT EXISTS wl_postings_scope ON wl_postings(carrier_id,point_id,created_at DESC);
  CREATE INDEX IF NOT EXISTS wl_postings_pending ON wl_postings(status,updated_at);`);
 }
@@ -40,8 +41,9 @@ function packageItem(s){
  else item.declaration=s.items;
  return item;
 }
+const {safeCents:checkoutCents}=require("./provider_browser_checkout");
 const {methods,amounts,preview,verified}=require("./white_label_payment");
-function create({pool,asaas,ready,quote,provider,parseCart,readLabel,refreshCart,fetchExistingLabels}){
+function create({pool,asaas,ready,quote,provider,parseCart,readLabel,refreshCart,fetchExistingLabels,hybridCheckout}){
  // Short-lived opaque offers. Losing this cache only requires a new quotation.
  const offers=new Map();
  function offer(wl,args,option,rate,pointId,clientId,commission,quotePercent){
@@ -172,8 +174,24 @@ function create({pool,asaas,ready,quote,provider,parseCart,readLabel,refreshCart
    if(!cart.cartId||(expected&&String(cart.cartId)!==expected))throw Error();
    const label=https(cart.labelA6Url)||https(cart.labelA4Url);
    const done=cart.ready&&label&&cart.providerPaid!==false;
-   await pool.query(`UPDATE wl_postings SET status=$2,cart_id=$3,tracking=$4,label=$5,provider_paid=COALESCE($8,provider_paid),declaration_url=COALESCE($7,declaration_url),updated_at=now()
-     WHERE id=$1 AND status=$6`,[id,done?"ISSUED":"CART",String(cart.cartId),cart.trackingCode||"",done?label:cart.pdfReady?https(cart.volumes?.[0]?.printUrl):null,from,https(cart.declarationUrl)||null,done?true:cart.providerPaid??null]);
+   await pool.query(`UPDATE wl_postings SET status=$2,cart_id=$3,tracking=$4,label=$5,provider_paid=COALESCE($8,provider_paid),provider_package_id=COALESCE(provider_package_id,$9),declaration_url=COALESCE($7,declaration_url),updated_at=now()
+     WHERE id=$1 AND status=$6`,[id,done?"ISSUED":"CART",String(cart.cartId),cart.trackingCode||"",done?label:cart.pdfReady?https(cart.volumes?.[0]?.printUrl):null,from,https(cart.declarationUrl)||null,done?true:cart.providerPaid??null,from==="SENDING"&&cart.volumes?.length===1?String(cart.volumes[0].packageId||"")||null:null]);
+ }
+ async function settleProviderCart(row){
+   if(!hybridCheckout?.eligible(row.paid_at)||!ready()||asaas.isSandbox()||row.provider_paid===true||
+      !row.payment_id||!row.checkout_id||!row.provider_package_id)return;
+   const s=row.snapshot;
+   if(s.id!==row.id||s.carrier!==row.carrier_id||(s.pointId||null)!==(row.point_id||null)||s.actor!==row.account_id)return;
+   const expected=checkoutCents(s.rate?.providerCost);
+   if(!expected)return;
+   const current=await pool.query(`SELECT id FROM wl_postings WHERE id=$1 AND carrier_id=$2 AND status='CART' AND ${allowed}`,params(s));
+   if(current.rows.length!==1)return;
+   const payments=await asaas.asaasFetch("/payments?checkoutSession="+encodeURIComponent(row.checkout_id),{method:"GET"});
+   if(payments.hasMore||payments.data?.length!==1||payments.data[0].id!==row.payment_id||!verified(payments.data[0],s,row.checkout_id))return;
+   const result=await hybridCheckout.process({accountScope:"postal-conectenvios",source:"WHITE_LABEL",
+     orderId:String(row.id),cartId:String(row.cart_id),packageIds:[row.provider_package_id],
+     expectedTotalCents:expected,paidAt:row.paid_at,customerPaymentConfirmed:true,isSimulation:false});
+   console.log("WL_CONECTENVIOS_HYBRID",row.id,result.status);
  }
  let running=false;
  async function worker(){
@@ -191,6 +209,7 @@ function create({pool,asaas,ready,quote,provider,parseCart,readLabel,refreshCart
        try{
          if(row.status==="VERIFY"||row.status==="WAITING")await reconcile(row);
          else {
+           if(row.status==="CART")try{await settleProviderCart(row);}catch{console.warn("WL_HYBRID_PENDING",row.id);}
            const result=await provider("/cart/"+encodeURIComponent(row.cart_id),{method:"GET"});
            if(row.status==="CART")await saveCart(row.id,result,"CART",row.cart_id);
            else if(!result.data?.error){

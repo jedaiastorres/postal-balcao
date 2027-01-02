@@ -23,7 +23,7 @@ function cartPayment(cart,packages){
  if(paidState(cart)===true||states.length&&states.every(s=>s===true))return true;
  return null;
 }
-async function enrichCart(cart,expected,provider){
+async function enrichCart(cart,expected,provider,mcp=require("./provider_mcp").reconcilePackage){
  if(!cart?.id||String(cart.id)!==String(expected))throw Error("Carrinho divergente.");
  const packages=cart.packages||cart.package;
  if(!Array.isArray(packages))return cart;
@@ -38,6 +38,11 @@ async function enrichCart(cart,expected,provider){
      for(const key of ["paid","is_paid","payment_status","postal_service_track","tracking_code","api_print_url","api_print_url_a6","api_declaration_url","postal_status"])
        if(d[key]!=null&&d[key]!=="")pkg[key]=d[key];
    }catch(e){console.warn("POSTAL_PACKAGE_PENDING",Number(e.status)||0);}
+   // The cart and package were returned by the existing authenticated store API.
+   // MCP is read-only fallback, and never overrides an explicit API state.
+   if(paidState(pkg)===null&&typeof mcp==="function"){
+     try{const observed=await mcp(pkg);if(typeof observed?.paid==="boolean")pkg.paid=observed.paid;}catch{}
+   }
  }
  return cart;
 }
