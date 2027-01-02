@@ -1,5 +1,6 @@
 "use strict";
 const sync=require("./shipment_sync");
+const {reconcilePackage}=require("./provider_mcp");
 const {createBrowserQueue,budgetConfig,schema:budgetSchema}=require("./provider_browser_queue");
 const {settleWalletCart,createWalletPaymentRepository}=require("./provider_wallet_payment");
 const ORIGIN="https://app.conectenvios.com.br";
@@ -19,22 +20,28 @@ const payload=r=>{
   return r.data.data??r.data;
 };
 const idsMatch=(a,b)=>a.length===b.length&&new Set(a).size===a.length&&new Set(b).size===b.length&&a.every(x=>b.includes(x));
-async function inspectApi(provider,cartId){
+async function inspectApi(provider,cartId,{mcp=reconcilePackage}={}){
   if(!numericId(cartId))throw Error("INVALID_CART");
   const cart=payload(await provider("/cart/"+cartId,{method:"GET",timeout:15000}));
   if(String(cart.id)!==cartId)throw Error("CART_MISMATCH");
   const packages=cart.packages??cart.package;
   if(!Array.isArray(packages)||!packages.length||packages.some(p=>!numericId(p.id)||p.cart_id!=null&&String(p.cart_id)!==cartId))throw Error("PACKAGES_MISMATCH");
-  // Detect partial payment or conflicting status instead of charging the whole cart.
-  const paidStates=packages.map(p=>sync.cartPayment({},[p]));
-  const paid=sync.cartPayment(cart,packages);
-  if((paidStates.includes(true)&&!paidStates.every(v=>v===true))||paidStates.includes(false)&&sync.cartPayment(cart,[])===true)throw Error("PARTIAL_PAYMENT");
   const packageIds=packages.map(p=>String(p.id));
   if(new Set(packageIds).size!==packageIds.length)throw Error("PACKAGES_DUPLICATE");
   const prices=packages.map(p=>safeCents(p.postal_service_price));
   if(prices.some(v=>v===null||v<=0))throw Error("PRICE_UNVERIFIED");
   const totalCents=prices.reduce((a,b)=>a+b,0);
   if(!Number.isSafeInteger(totalCents))throw Error("PRICE_UNVERIFIED");
+  // Use the same authenticated REST / read-only MCP reconciliation as the
+  // shipment workers, including before and after a possible wallet debit.
+  // A paid package discovered here must never trigger a new browser payment.
+  await sync.enrichCart(cart,cartId,provider,mcp);
+  const paidStates=packages.map(p=>sync.cartPayment({},[p]));
+  const aggregate=sync.cartPayment(cart,[]);
+  if((paidStates.includes(true)&&!paidStates.every(v=>v===true))||
+     (aggregate===true&&paidStates.includes(false))||
+     (aggregate===false&&paidStates.includes(true)))throw Error("PARTIAL_PAYMENT");
+  const paid=sync.cartPayment(cart,packages);
   const balance=payload(await provider("/user/balance",{method:"GET",timeout:15000}));
   const balanceCents=safeCents(balance.balance);
   if(balanceCents===null)throw Error("BALANCE_UNVERIFIED");
@@ -95,7 +102,7 @@ async function inspectPage(page,cartId,expectedTotalCents,account,{click=false}=
   return {checked:true,clicked:click};
 }
 
-function createBrowserAdapter({provider,account,openSession=openBrowserSession,getPage}){
+function createBrowserAdapter({provider,account,openSession=openBrowserSession,getPage,mcp=reconcilePackage}){
   async function withPage(p,click){
     if(getPage)return inspectPage(await getPage(),p.cartId,p.expectedTotalCents,account,{click});
     const session=await openSession();
@@ -106,9 +113,9 @@ function createBrowserAdapter({provider,account,openSession=openBrowserSession,g
     // Browser checkout is NOT an atomic API. The database journal guarantees
     // one local invocation, not third-party/manual concurrency.
     supportsGuardedBrowser:true,
-    async inspect(cartId){return inspectApi(provider,cartId);},
+    async inspect(cartId){return inspectApi(provider,cartId,{mcp});},
     async preflight(p){
-      const c=await inspectApi(provider,p.cartId);
+      const c=await inspectApi(provider,p.cartId,{mcp});
       if(c.paymentState==="PAID")return c;
       if(!idsMatch(c.packageIds,p.packageIds)||c.totalCents!==p.expectedTotalCents||
         c.balanceCents<c.totalCents)throw Error("CHECKOUT_DIVERGENCE");
@@ -116,7 +123,7 @@ function createBrowserAdapter({provider,account,openSession=openBrowserSession,g
       return {...c,paymentState:"UNPAID"};
     },
     async payExistingCart(p){
-      const c=await inspectApi(provider,p.cartId);
+      const c=await inspectApi(provider,p.cartId,{mcp});
       if(c.paymentState==="PAID")return;
       if(!idsMatch(c.packageIds,p.packageIds)||c.totalCents!==p.expectedTotalCents||
         c.balanceCents<c.totalCents)throw Error("CHECKOUT_DIVERGENCE");
@@ -155,3 +162,4 @@ function createHybridCheckout({pool,provider,env=process.env,openSession=openBro
   };
 }
 module.exports={safeCents,inspectApi,inspectPage,createBrowserAdapter,createHybridCheckout,config};
+

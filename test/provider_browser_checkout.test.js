@@ -1,7 +1,7 @@
 "use strict";
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {inspectPage,inspectApi,createHybridCheckout,safeCents,config}=require("../provider_browser_checkout");
+const {inspectPage,inspectApi,createBrowserAdapter,createHybridCheckout,safeCents,config}=require("../provider_browser_checkout");
 const cartId="190311",account="POSTAL TESTE",price=20060;
 function fixture({wrongAccount=false,wrongPrice=false,duplicate=false,redirect=false,noFunds=false,disabled=false}={}){
  let clicks=0,url="";
@@ -40,6 +40,33 @@ test("API rejeita carrinho divergente, pacote alheio e pagamento parcial",async(
  for(const options of [{id:"1"},{packages:[{id:1,cart_id:2,postal_service_price:200.6}]},{packages:[{id:1,paid:true,postal_service_price:100},{id:2,paid:false,postal_service_price:100.6}]}])
   await assert.rejects(inspectApi(provider(options),cartId));
 });
+test("MCP de leitura impede abertura e clique para pacote ja pago",async()=>{
+ let opens=0,calls=0;
+ const api=async(path,options)=>{
+  assert.equal(options.method,"GET");
+  if(path==="/package/123")return {data:{id:123,cart_id:cartId}};
+  return provider()(path);
+ };
+ const mcp=async p=>{calls++;assert.equal(p.id,123);return {paid:true};};
+ const adapter=createBrowserAdapter({provider:api,account,mcp,openSession:async()=>{opens++;throw Error("unexpected");}});
+ assert.equal((await adapter.preflight(input)).paymentState,"PAID");
+ await adapter.payExistingCart(input);
+ assert.equal(calls,2);assert.equal(opens,0);
+});
+test("MCP detecta conflito entre carrinho nao pago e pacote pago; REST explicito prevalece",async()=>{
+ let calls=0;
+ const mcp=async()=>{calls++;return {paid:true};};
+ const api=async(path,options)=>{
+  assert.equal(options.method,"GET");
+  if(path==="/package/123")return {data:{id:123,cart_id:cartId}};
+  return provider({paid:false})(path);
+ };
+ await assert.rejects(inspectApi(api,cartId,{mcp}),/PARTIAL_PAYMENT/);
+ assert.equal(calls,1);
+ const explicit=provider({paid:false,packages:[{id:123,cart_id:cartId,postal_service_price:price/100,paid:false}]});
+ assert.equal((await inspectApi(explicit,cartId,{mcp})).paymentState,"UNPAID");
+ assert.equal(calls,1);
+});
 test("DRY_RUN: confirma tela sem clicar, sem criar tentativa ou alterar saldo",async()=>{
  const f=fixture();const h=createHybridCheckout({pool:fakePool(),provider:provider(),env:{...budgetEnv,CONECTENVIOS_BROWSER_MODE:"DRY_RUN",CONECTENVIOS_BROWSER_FROM:"2026-12-30T00:00:00Z",CONECTENVIOS_BROWSER_ACCOUNT:account},openSession:async()=>({page:f.page,close:async()=>{}})});
  await h.init();assert.deepEqual(await h.process(input),{status:"DRY_RUN_READY"});
@@ -57,3 +84,4 @@ test("LIVE sem aceite financeiro e janela de orçamento permanece bloqueado",asy
  const h=createHybridCheckout({pool:fakePool(),provider:provider(),env:{CONECTENVIOS_BROWSER_MODE:"LIVE",CONECTENVIOS_BROWSER_LIVE_ACK:"VERIFIED_PROVIDER_AND_SESSION",CONECTENVIOS_BROWSER_FROM:"2026-12-30T00:00:00Z",CONECTENVIOS_BROWSER_ACCOUNT:account},openSession:async()=>{throw Error("unexpected");}});
  await h.init();assert.equal(h.enabled,false);assert.equal((await h.process(input)).status,"DISABLED");
 });
+

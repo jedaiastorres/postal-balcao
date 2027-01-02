@@ -35,3 +35,8 @@ an existing API package as a probe: this can debit real funds. Browser checkout 
 To enable automatic debit, support must confirm an official existing-cart settlement operation,
 machine authorization, atomic price/identity/idempotency semantics, daily limits and cost.
 Then integrate that contract behind provider_wallet_payment's existing durable claim and Asaas checks.
+
+## Revisão 02/01/2027
+A inspeção híbrida agora compartilha o enriquecimento REST/MCP antes de abrir o navegador e após tentativa de débito. Um pacote pago identificado por MCP read-only impede nova abertura/clique; qualquer divergência entre o estado do carrinho e o pacote bloqueia o pagamento. O MCP não substitui estado explícito REST. Testes isolados incluem transições pagas e conflito, sem rede de cobrança.
+
+O domínio atual confirmado é `https://postal-balcao-production.up.railway.app/`. O token MCP dedicado está selado e pendente no Railway, não ativado. O patch do ambiente contém alterações não relacionadas e não deve ser aceito em conjunto. Não houve débito ou implantação. Continuam pendentes contrato do provedor para débito automático de carrinho existente, sessão autorizada e teste Chromium integrado, validação do token no ambiente e medição de consumo antes de habilitar LIVE.
