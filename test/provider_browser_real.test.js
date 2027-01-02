@@ -1,13 +1,20 @@
 "use strict";
 const test=require("node:test");
 const assert=require("node:assert/strict");
+const {existsSync}=require("node:fs");
 const {inspectPage}=require("../provider_browser_checkout");
-// Explicit opt-in; intercept ALL requests, not a real provider session.
+// GitHub-hosted Linux CI uses the browser already installed in its image; no
+// new service, browser subscription or download. Local execution is opt-in.
+// Intercept ALL requests, not a real provider session.
+const ci=process.env.GITHUB_ACTIONS==="true"&&process.platform==="linux";
 test("Chromium real em página local interceptada, sem rede e sem débito",{
- skip:process.env.POSTAL_CHROMIUM_TEST!=="1"
+ skip:!ci&&process.env.POSTAL_CHROMIUM_TEST!=="1"
 },async()=>{
  const {chromium}=require("playwright-core");
- const browser=await chromium.launch({headless:true,timeout:15000,executablePath:process.env.CONECTENVIOS_BROWSER_EXECUTABLE||"/usr/bin/chromium"});
+ const executablePath=process.env.CONECTENVIOS_BROWSER_EXECUTABLE||
+   (ci?["/usr/bin/google-chrome","/usr/bin/google-chrome-stable","/usr/bin/chromium","/usr/bin/chromium-browser"].find(existsSync):"/usr/bin/chromium");
+ assert.ok(executablePath,"Chromium/Chrome ausente no runner; homologação de navegador não concluída");
+ const browser=await chromium.launch({headless:true,timeout:15000,executablePath,args:["--disable-dev-shm-usage"]});
  try{
   const page=await browser.newPage();
   await page.route("**/*",route=>route.request().url()==="https://app.conectenvios.com.br/cart/190311"
@@ -19,3 +26,4 @@ test("Chromium real em página local interceptada, sem rede e sem débito",{
   assert.equal(await page.evaluate(()=>window.clicked||0),1);
  }finally{await browser.close();}
 });
+

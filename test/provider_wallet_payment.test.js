@@ -1,6 +1,6 @@
 "use strict";
 const test=require("node:test"),assert=require("node:assert/strict");
-const {settleWalletCart}=require("../provider_wallet_payment");
+const {settleWalletCart,createWalletPaymentRepository}=require("../provider_wallet_payment");
 const original={accountScope:"postal",cartId:"42",orderId:"pedido-1",source:"BALCAO",
   packageIds:["8","9"],expectedTotalCents:1234,customerPaymentConfirmed:true,isSimulation:false};
 function fixture(overrides={}){
@@ -111,3 +111,28 @@ test("adaptador híbrido usa pré-validação e não retorna ao navegador após 
   assert.equal((await f.run(original,deps)).status,"RECONCILIATION_PENDING");
   assert.equal(preflights,2);assert.equal(calls,1);
 });
+let PGlite;
+try{({PGlite}=require("@electric-sql/pglite"));}catch{}
+test("PostgreSQL em memória: claim único entre Balcão/WL, persistência e reconciliação sem repetir débito",{skip:!PGlite},async()=>{
+ const db=new PGlite();
+ try{
+  const first=createWalletPaymentRepository(db),second=createWalletPaymentRepository(db);
+  await first.init();
+  const other={...original,source:"WHITE_LABEL",orderId:"outro-pedido"};
+  const winners=await Promise.all([first.claim(original,"key-balcao"),second.claim(other,"key-wl")]);
+  assert.equal(winners.filter(Boolean).length,1);
+  const winner=winners[0]?original:other,loser=winners[0]?other:original;
+  await first.finish(winner,"UNCERTAIN");
+  let debits=0,state="UNPAID";
+  const provider={supportsAtomicSettlement:true,async inspect(){return {cartId:original.cartId,packageIds:original.packageIds,paymentState:state,totalCents:original.expectedTotalCents,balanceCents:5000};},async payExistingCart(){debits++;}};
+  const restarted=createWalletPaymentRepository(db);
+  assert.equal((await restarted.get(winner)).status,"UNCERTAIN");
+  assert.equal((await settleWalletCart(loser,{enabled:true,repository:restarted,provider})).status,"REVIEW");
+  assert.equal((await settleWalletCart(winner,{enabled:true,repository:restarted,provider})).status,"RECONCILIATION_PENDING");
+  state="PAID";
+  assert.equal((await settleWalletCart(winner,{enabled:true,repository:restarted,provider})).status,"CONFIRMED");
+  assert.equal((await restarted.get(winner)).status,"CONFIRMED");
+  assert.equal(debits,0);
+ }finally{await db.close();}
+});
+
